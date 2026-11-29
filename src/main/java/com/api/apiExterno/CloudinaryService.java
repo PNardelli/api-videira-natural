@@ -24,7 +24,7 @@ public class CloudinaryService {
 
     public static final String PASTA_BASE = "videira-imagens/";
 
-    public static final String PASTA_CARROSSEL = "videira-produtos";
+    public static final String PASTA_CARROSSEL = "videira-carrossel";
     public static final String PASTA_PARCEIRO = "videira-parceiros";
     public static final String PASTA_PRODUTOS = "videira-produtos";
     public static final String PASTA_LOGO = "videira-logo";
