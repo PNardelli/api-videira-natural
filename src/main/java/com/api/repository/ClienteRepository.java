@@ -2,6 +2,7 @@ package com.api.repository;
 
 import com.api.dto.ClienteDTO;
 import com.api.entity.Cliente;
+import com.api.entity.Usuario;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -17,8 +18,13 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
 
     boolean existsByWhatsapp(String whatsapp);
 
-    // Verifica se existe o WhatsApp OU o Email (para novos cadastros)
-    boolean existsByWhatsappOrEmail(String whatsapp, String email);
+    @Query("""
+    SELECT u FROM Usuario u
+    JOIN FETCH u.cliente c
+    WHERE u.login = :whatsapp
+      AND c IS NOT NULL
+""")
+    Optional<Usuario> buscarPorWhatsappComCliente(@Param("whatsapp") String whatsapp);
 
     // Para EDIÇÕES: Verifica se existe em outro ID
     boolean existsByWhatsappOrEmailAndIdNot(String whatsapp, String email, Long id);
