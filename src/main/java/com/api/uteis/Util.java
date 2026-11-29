@@ -29,18 +29,6 @@ public class Util {
         return endereco;
     };
 
-    public String GeradorCodigo (){
-
-        LocalDateTime data = LocalDateTime.now();
-
-        var hora = data.getHour();
-        var min = data.getMinute();
-        var seg = data.getSecond();
-
-        String prefixo = String.valueOf(hora+min+seg);
-        return prefixo;
-    }
-
     public MovimentacaoDTO montarRegistroHistorico(ProdutoFornecedor registro){
         MovimentacaoDTO movimentacaoEstoque = new MovimentacaoDTO();
 
