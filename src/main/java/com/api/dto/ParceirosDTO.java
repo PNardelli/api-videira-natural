@@ -14,5 +14,6 @@ public class ParceirosDTO {
     private String ramo;
     private long percentualDesconto;
     private String instagram;
+    private String whatsapp;
     private Boolean ativo;
 }

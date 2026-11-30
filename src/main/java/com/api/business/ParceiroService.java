@@ -36,6 +36,7 @@ public class ParceiroService {
         parceiro.setNomeParceiro(parceirosDTO.getNomeParceiro().toUpperCase().trim());
         parceiro.setPercentualDesconto(parceirosDTO.getPercentualDesconto());
         parceiro.setInstagram(parceirosDTO.getInstagram().toLowerCase().trim());
+        parceiro.setWhatsapp(parceirosDTO.getWhatsapp().trim());
         parceiro.setDataCadastro(LocalDate.now());
         parceiro.setRamo(parceirosDTO.getRamo().toUpperCase().trim());
         parceiro.setDescricao(parceirosDTO.getDescricao());
@@ -68,6 +69,7 @@ public class ParceiroService {
 
         parceirosExistente.setNomeParceiro(parceirosAtualizado.getNomeParceiro().trim().toUpperCase());
         parceirosExistente.setInstagram(parceirosAtualizado.getInstagram().toLowerCase());
+        parceirosExistente.setWhatsapp(parceirosAtualizado.getWhatsapp().trim());
         parceirosExistente.setPercentualDesconto(parceirosAtualizado.getPercentualDesconto());
         parceirosExistente.setRamo(parceirosAtualizado.getRamo().toUpperCase());
         parceirosExistente.setDescricao(parceirosAtualizado.getDescricao());
