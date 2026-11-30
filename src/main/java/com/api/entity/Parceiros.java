@@ -34,4 +34,6 @@ public class Parceiros {
     @Column(unique = true)
     private String instagram;
 
+    private String whatsapp;
+
 }
