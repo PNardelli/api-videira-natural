@@ -39,8 +39,8 @@ public class PedidoController {
     @GetMapping("/listar")
     @Transactional(readOnly = true) // Use se for apenas consulta
     public List<PedidoResponseDTO> listarPedidosRecentes() {
-        LocalDateTime doisDiasAtras = LocalDateTime.now().minusDays(2);
-        return pedidoService.listarPedidosRecentes(doisDiasAtras);
+        LocalDateTime quuatroDiasAtras = LocalDateTime.now().minusDays(4);
+        return pedidoService.listarPedidosRecentes(quuatroDiasAtras);
     }
 
     @PostMapping("/criar")
@@ -88,6 +88,15 @@ public class PedidoController {
             if (pedido.getEtapa().equals(StatusPedido.CANCELADO) && !etapaAnterior.equals(StatusPedido.FINALIZADO)) {
                 pedidoService.cancelarPedido(pedido);
 
+            }
+
+            if (etapa.equals(StatusPedido.FINALIZADO) && pedido.getPagoLoja()){
+                pedido.setEtapa(StatusPedido.AGUARDANDO_PAGAMENTO);
+            }
+
+            if (etapa.equals(StatusPedido.PAGO) && pedido.getPagoLoja()){
+                pedido.setEtapa(StatusPedido.FINALIZADO);
+                pedido.setPagoLoja(true);
             }
 
             Pedido salvo = pedidoRepository.save(pedido);

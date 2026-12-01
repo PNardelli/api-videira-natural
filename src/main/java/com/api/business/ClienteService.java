@@ -176,6 +176,7 @@ public class ClienteService {
         } else {
             String nome = dto.getNome().trim().toUpperCase();
             String sobreNome = dto.getSobreNome().trim().toUpperCase();
+
             String nomeCompleto = nome + " " + sobreNome;
 
             // 3. Se não existe na base, cria um cliente totalmente novo

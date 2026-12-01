@@ -4,10 +4,7 @@ import com.api.apiExterno.mercadoPago.MercadoPagoService;
 import com.api.dto.PedidoResponseDTO;
 import com.api.dto.requests.ItemCarrinhoRequest;
 import com.api.dto.requests.PedidoRequest;
-import com.api.eNum.StatusItemPedido;
-import com.api.eNum.StatusPedido;
-import com.api.eNum.TipoEntrega;
-import com.api.eNum.TipoVenda;
+import com.api.eNum.*;
 import com.api.entity.ItemPedido;
 import com.api.entity.Pedido;
 import com.api.entity.ProdutoFornecedor;
@@ -15,6 +12,7 @@ import com.api.entity.Venda;
 import com.api.repository.ItemPedidoRepository;
 import com.api.repository.PedidoRepository;
 import com.api.repository.ProdutoFornecedorRepository;
+import org.apache.commons.lang3.ObjectUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
@@ -83,30 +81,14 @@ public class PedidoService {
             // 1. Montar os dados do pedido
             Pedido pedido = montarPedidoComFreteClienteEndereco(request);
 
-            // 2. Descrição dos produtos
-            StringBuilder sb = new StringBuilder();
-
-            request.getItens().forEach(i -> {
-                BigDecimal qtd = new BigDecimal(i.getQuantidade().toString());
-
-                // Se não for unidade (ex.: granel vendido em gramas), converte para KG (75 -> 0.075)
-                boolean ehUnidade = "UN".equalsIgnoreCase(i.getUnidade())
-                        || "UNIDADE".equalsIgnoreCase(i.getUnidade());
-
-                BigDecimal qtdFormatada = ehUnidade
-                        ? qtd.stripTrailingZeros()
-                        : qtd.divide(BigDecimal.valueOf(1000)).stripTrailingZeros();
-
-                sb.append(qtdFormatada.toPlainString())
-                        .append("x ")
-                        .append(i.getNome())
-                        .append("; ");
-            });
-
-            pedido.setProduto(sb.toString());
+            // 2. Descrição dos produtos para checklist
+            pedido.setProduto(montarDescricaoProdutos(request.getItens()));
 
             // 3. Salvar pedido
-            pedido.setEtapa(StatusPedido.CRIADO);
+            if (FormaPagamento.PAGAR_NA_LOJA.equals(pedido.getFormaPagamento())){
+                pedido.setEtapa(StatusPedido.EM_PREPARACAO);
+                pedido.setPagoLoja(true);
+            }else {pedido.setEtapa(StatusPedido.CRIADO);}
 
             Pedido pedidoCriado = pedidoRepository.save(pedido);
 
@@ -181,18 +163,17 @@ public class PedidoService {
                 p.getLinkPagamento(),
                 p.getCanalVenda() != null ? p.getCanalVenda().name() : null,
                 p.getTipoEntrega() != null ? p.getTipoEntrega().toString() : null,
+                p.getFormaPagamento() != null ? p.getFormaPagamento().toString() : null,
                 p.getEtapa() != null ? p.getEtapa().toString() : null,
                 p.getDataHora(),
                 itensMapeados
         );
     }
 
-
     @Transactional(readOnly = true)
-    public List<PedidoResponseDTO> listarPedidosRecentes(LocalDateTime data){
+    public List<PedidoResponseDTO> listarPedidosRecentes(LocalDateTime data) {
         List<Pedido> pedidos = pedidoRepository.findRecentesComItens(data);
 
-        // Mapeia para DTO enquanto a transação está aberta (evita o erro de session)
         return pedidos.stream().map(p -> new PedidoResponseDTO(
                 p.getId(),
                 p.getClienteId(),
@@ -210,15 +191,21 @@ public class PedidoService {
                 p.getValorFrete(),
                 p.getLinkPagamento(),
                 p.getCanalVenda() != null ? p.getCanalVenda().name() : null,
-                p.getTipoEntrega().toString(),
-                p.getEtapa().toString(),
+                p.getTipoEntrega() != null ? p.getTipoEntrega().name() : null,
+                p.getFormaPagamento() != null ? p.getFormaPagamento().name() : null,
+                p.getEtapa() != null ? p.getEtapa().name() : null,
                 p.getDataHora(),
-                p.getItens().stream().map(i -> new ItemPedido(
-                        i.getId(),
-                        i.getProdutoFornecedor().getProduto().getNome(),
-                        i.getQuantidade(),
-                        i.getPrecoUnitario()
-                )).collect(Collectors.toList())
+                p.getItens() == null ? new ArrayList<>() : p.getItens().stream().map(i -> {
+                    String nomeItem = (i.getProdutoFornecedor() != null && i.getProdutoFornecedor().getProduto() != null)
+                            ? i.getProdutoFornecedor().getProduto().getNome()
+                            : i.getNomeProduto();
+                    return new ItemPedido(
+                            i.getId(),
+                            nomeItem,
+                            i.getQuantidade(),
+                            i.getPrecoUnitario()
+                    );
+                }).collect(Collectors.toList())
         )).collect(Collectors.toList());
     }
 
@@ -279,6 +266,10 @@ public class PedidoService {
             pedido.setCanalVenda(TipoVenda.valueOf(request.getCanalVenda()));
             pedido.setTipoEntrega(request.getTipoEntrega());
             pedido.setCodigoCupom(request.getCodigoCupom());
+
+            if (request.getFormaPagamento() != null && !request.getFormaPagamento().isBlank()) {
+                pedido.setFormaPagamento(FormaPagamento.valueOf(request.getFormaPagamento().trim().toUpperCase()));
+                }
 
             return pedido;
     }
@@ -345,4 +336,49 @@ public class PedidoService {
         // Salva todos os itens gerados (incluindo os fracionados por lote) de uma vez
         itemPedidoRepository.saveAll(itensParaSalvar);
     }
+
+    private String montarDescricaoProdutos(List<ItemCarrinhoRequest> itens) {
+        if (itens == null || itens.isEmpty()) {
+            return "";
+        }
+
+        StringBuilder sb = new StringBuilder();
+
+        for (ItemCarrinhoRequest item : itens) {
+            if (item == null || item.getQuantidade() == null) {
+                continue;
+            }
+
+            BigDecimal qtd = new BigDecimal(item.getQuantidade().toString());
+            boolean ehUnidade = "UN".equalsIgnoreCase(item.getUnidade())
+                    || "UNIDADE".equalsIgnoreCase(item.getUnidade())
+                    || Boolean.TRUE.equals(item.getIsUnidade());
+
+            if (ehUnidade) {
+                String qtdUn = qtd.stripTrailingZeros().toPlainString();
+                sb.append(qtdUn)
+                        .append("x ")
+                        .append(item.getNome())
+                        .append("; ");
+            } else {
+                BigDecimal gramas = qtd.stripTrailingZeros();
+                String qtdPesoFormatada;
+
+                if (gramas.compareTo(BigDecimal.valueOf(1000)) >= 0) {
+                    BigDecimal kg = gramas.divide(BigDecimal.valueOf(1000)).stripTrailingZeros();
+                    qtdPesoFormatada = kg.toPlainString() + "kg";
+                } else {
+                    qtdPesoFormatada = gramas.toPlainString() + "g";
+                }
+
+                sb.append(qtdPesoFormatada)
+                        .append(" - ")
+                        .append(item.getNome())
+                        .append("; ");
+            }
+        }
+
+        return sb.toString();
+    }
+
 }

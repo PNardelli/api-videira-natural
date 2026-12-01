@@ -6,5 +6,5 @@ public enum FormaPagamento {
     CARTAO_CREDITO,
     CARTAO_DEBITO,
     CREDITO_PARCELADO,
-    PRAZO
+    PAGAR_NA_LOJA
 }
