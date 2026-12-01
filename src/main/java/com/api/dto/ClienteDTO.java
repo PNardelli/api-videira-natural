@@ -15,6 +15,7 @@ import java.time.LocalDate;
 public class ClienteDTO {
 
     private String nome;
+    private String sobreNome;
     private String email;
     private String whatsapp;
     private String dataNascimento;

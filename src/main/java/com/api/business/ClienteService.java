@@ -158,7 +158,6 @@ public class ClienteService {
     public Cliente cadastrarClienteViaApp(ClienteDTO dto) throws Exception {
         String whatsappLimpo = limparMascara(dto.getWhatsapp());
         try {
-
         // 1. Busca se o cliente já existe pelo WhatsApp
         Cliente cliente = clienteRepository.buscarPorWhatsapp(whatsappLimpo).orElse(null);
 
@@ -175,9 +174,13 @@ public class ClienteService {
             cliente = clienteRepository.save(cliente);
 
         } else {
+            String nome = dto.getNome().trim().toUpperCase();
+            String sobreNome = dto.getSobreNome().trim().toUpperCase();
+            String nomeCompleto = nome + " " + sobreNome;
+
             // 3. Se não existe na base, cria um cliente totalmente novo
             cliente = new Cliente();
-            cliente.setNome(dto.getNome().trim().toUpperCase());
+            cliente.setNome(nomeCompleto);
             cliente.setEmail(dto.getEmail());
             cliente.setWhatsapp(whatsappLimpo);
             cliente.setDataNascimento(dto.getDataNascimento());
