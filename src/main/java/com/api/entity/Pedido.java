@@ -7,6 +7,7 @@ import com.api.eNum.FormaPagamento;
 import com.api.eNum.StatusPedido;
 import com.api.eNum.TipoEntrega;
 import com.api.eNum.TipoVenda;
+import jakarta.annotation.Nullable;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.ToString;
@@ -67,4 +68,6 @@ public class Pedido {
 
     @Column(name = "codigo_cupom", length = 60)
     private String codigoCupom;
+
+    private Boolean pagoLoja = false;
 }

@@ -344,7 +344,7 @@ public class VendaService {
         // 8. Atualizar itens do pedido
         itemPedidoRepository.saveAll(itemPedidoList);
 
-        notificationService.notificarEtapaPedido(pedido);
+        //notificationService.notificarEtapaPedido(pedido);
 
         return vendaSalva;
     }

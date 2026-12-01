@@ -25,6 +25,7 @@ public record PedidoResponseDTO(
         String linkPagamento,
         String canalVenda,
         String tipoEntrega,
+        String formaPagamento,
         String etapa,
         LocalDateTime dataHora,
         List<ItemPedido> itens
