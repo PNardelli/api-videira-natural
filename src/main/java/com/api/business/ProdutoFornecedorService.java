@@ -64,6 +64,9 @@ public class ProdutoFornecedorService {
         produtoFornecedor.setDataEntrada(LocalDateTime.now());
         produtoFornecedor.setProdutoAtivo(true);
         produtoFornecedor.setNomeProduto(produto.getNome());
+        if (produto.getImagemUrl() != null){
+            produtoFornecedor.setImagemUrl(produto.getImagemUrl());
+        }
 
          ProdutoFornecedor produtoCriado = repositoryPF.save(produtoFornecedor);
          MovimentacaoDTO response = util.montarRegistroHistorico(produtoFornecedor);

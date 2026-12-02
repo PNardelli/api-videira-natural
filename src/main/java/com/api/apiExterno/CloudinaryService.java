@@ -2,6 +2,7 @@ package com.api.apiExterno;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.maven.doxia.site.decoration.Logo;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -158,6 +159,78 @@ public class CloudinaryService {
         return secureUrl.replace("/upload/", "/upload/f_auto,q_auto,w_" + largura + "/");
     }
 
+    public void excluirImagemPorUrl(String url) {
+        if (url == null || url.isBlank()) return;
+
+        try {
+            String semQuery = url.split("\\?")[0];
+            int idxUpload = semQuery.indexOf("/upload/");
+            if (idxUpload == -1) return;
+
+            String aposUpload = semQuery.substring(idxUpload + "/upload/".length());
+            String[] partes = aposUpload.split("/");
+            List<String> segmentos = new ArrayList<>();
+
+            for (String parte : partes) {
+                if (parte.isBlank()) continue;
+                if (parte.contains(",") || parte.startsWith("w_") || parte.matches("v\\d+")) {
+                    continue;
+                }
+                segmentos.add(parte);
+            }
+
+            if (segmentos.isEmpty()) return;
+
+            String caminho = String.join("/", segmentos);
+            int ultimoPonto = caminho.lastIndexOf('.');
+            String publicId = (ultimoPonto > 0) ? caminho.substring(0, ultimoPonto) : caminho;
+
+            excluirPublicIds(List.of(publicId));
+        } catch (Exception e) {
+            System.err.println("Erro ao excluir imagem antiga do Cloudinary: " + e.getMessage());
+        }
+    }
+
+    public String extrairPublicIdDaUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+
+        try {
+            String semQuery = url.split("\\?")[0];
+            int indiceUpload = semQuery.indexOf("/upload/");
+            if (indiceUpload == -1) {
+                return null;
+            }
+
+            String caminhoAposUpload = semQuery.substring(indiceUpload + "/upload/".length());
+            String[] partes = caminhoAposUpload.split("/");
+
+            java.util.List<String> segmentosLimpos = new java.util.ArrayList<>();
+            for (String parte : partes) {
+                if (parte.isBlank()) {
+                    continue;
+                }
+                if (parte.contains(",") || parte.startsWith("w_") || parte.matches("v\\d+")) {
+                    continue;
+                }
+                segmentosLimpos.add(parte);
+            }
+
+            if (segmentosLimpos.isEmpty()) {
+                return null;
+            }
+
+            String caminhoFinal = String.join("/", segmentosLimpos);
+            int ultimoPonto = caminhoFinal.lastIndexOf('.');
+            return (ultimoPonto > 0) ? caminhoFinal.substring(0, ultimoPonto) : caminhoFinal;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+
+    //METODOS PRIVADOS
     private String basicAuth() {
         return "Basic " + Base64.getEncoder()
                 .encodeToString((apiKey + ":" + apiSecret).getBytes(StandardCharsets.UTF_8));

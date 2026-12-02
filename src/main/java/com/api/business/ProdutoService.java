@@ -1,5 +1,6 @@
 package com.api.business;
 
+import com.api.apiExterno.CloudinaryService;
 import com.api.dto.ProdutoFornecedorDTO;
 import com.api.dto.requests.ProdutoRequest;
 import com.api.entity.Categoria;
@@ -32,6 +33,9 @@ public class ProdutoService {
 
     @Autowired
     private CategoriaRepository categoriaRepository;
+
+    @Autowired
+    private CloudinaryService cloudinaryService;
 
     @Transactional
     @CacheEvict(value = "vitrineCache", allEntries = true)
@@ -67,6 +71,9 @@ public class ProdutoService {
         );
         if (req.getCodigoFornecedorXml() != null){
             produto.setCodigoFornecedorXml(req.getCodigoFornecedorXml().toString());
+        }
+        if (req.getImagemUrl() != null){
+            produto.setImagemUrl(req.getImagemUrl());
         }
 
         return produtoRepository.save(produto);
@@ -108,6 +115,9 @@ public class ProdutoService {
     public Produto atualizarProduto(Long id, ProdutoRequest produtoAtualizado) {
         Produto produtoExistente = produtoRepository.findById(id).orElseThrow();
 
+        String imagemAntiga = produtoExistente.getImagemUrl();
+        String novaImagem = produtoAtualizado.getImagemUrl();
+
         if (produtoAtualizado.getCategoriaId() != null){
             Optional<Categoria> categoriaAtualizada = categoriaRepository.findById(produtoAtualizado.getCategoriaId());
             produtoExistente.setCategoria(categoriaAtualizada.orElseThrow());
@@ -124,6 +134,14 @@ public class ProdutoService {
         produtoExistente.setUnidadeMedida(produtoAtualizado.getUnidadeMedida());
         produtoExistente.setPrecoVenda(produtoAtualizado.getPrecoVenda());
         produtoExistente.setUltimaAtualizacao(LocalDate.now());
+
+        //VALIDAR E TROCAR IMG NO SERVIDOR CLOUDINARY
+        if (imagemAntiga != null && !imagemAntiga.isBlank()
+                && novaImagem != null && !novaImagem.isBlank()
+                && !imagemAntiga.trim().equals(novaImagem.trim())) {
+            cloudinaryService.excluirImagemPorUrl(imagemAntiga.trim());
+        }
+        produtoExistente.setImagemUrl(produtoAtualizado.getImagemUrl());
 
         produtoFornecedorRepository.atualizarPrecoVendaPorProduto(produtoExistente.getId(), produtoAtualizado.getPrecoVenda());
 

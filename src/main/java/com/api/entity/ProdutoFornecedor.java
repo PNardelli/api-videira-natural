@@ -51,4 +51,7 @@ public class ProdutoFornecedor {
 
     @Column(name = "valor_promocional", precision = 14, scale = 2)
     private BigDecimal valorPromocional;
+
+    @Column(name = "imagem_url")
+    private String imagemUrl;
 }
