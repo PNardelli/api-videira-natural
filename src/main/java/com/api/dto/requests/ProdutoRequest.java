@@ -25,6 +25,8 @@ public class ProdutoRequest {
     private String observacao;
     private BigDecimal pesoComprado;
 
+    private String imagemUrl;
+
 
 
     private Long produtoId;

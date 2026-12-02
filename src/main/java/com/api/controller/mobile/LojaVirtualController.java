@@ -100,8 +100,14 @@ public class LojaVirtualController {
                     map.put("valorPromocional", emPromocao ? pf.getValorPromocional() : null);
                     map.put("estoqueDisponivel", pf.getQuantidade());
 
-                    map.put("img",
-                            "https://images.unsplash.com/photo-1587049352847-4d4b1263d596?q=80&w=300&auto=format&fit=crop");
+                    map.put("imagemUrl",
+                            (pf.getImagemUrl() != null && !pf.getImagemUrl().isBlank())
+                                    ? pf.getImagemUrl().trim()
+                                    : (produto != null && produto.getImagemUrl() != null && !produto.getImagemUrl().isBlank())
+                                    ? produto.getImagemUrl().trim()
+                                    : "https://images.unsplash.com/photo-1587049352847-4d4b1263d596?q=80&w=300&auto=format&fit=crop");
+
+                    map.put("img", map.get("imagemUrl"));
 
                     return map;
 
