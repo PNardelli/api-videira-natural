@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -207,6 +208,32 @@ public class PedidoService {
                     );
                 }).collect(Collectors.toList())
         )).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> enviarPushAguardandoPagamento(Long pedidoId) {
+        Pedido pedido = pedidoRepository.findById(pedidoId)
+                .orElseThrow(() -> new IllegalArgumentException("Pedido #" + pedidoId + " não encontrado."));
+
+        if (pedido.getEtapa() != StatusPedido.AGUARDANDO_PAGAMENTO) {
+            throw new IllegalArgumentException("O pedido #" + pedidoId + " não está em Aguardando Pagamento.");
+        }
+
+        if (pedido.getClienteId() == null) {
+            throw new IllegalArgumentException("Pedido #" + pedidoId + " não possui cliente vinculado.");
+        }
+
+        int enviados = notificationService.notificarAguardandoPagamento(pedido);
+        if (enviados <= 0) {
+            throw new IllegalArgumentException("Cliente não possui inscrição de Push ativa no App/PWA.");
+        }
+
+        return Map.of(
+                "enviado", true,
+                "enviados", enviados,
+                "pedidoId", pedido.getId(),
+                "message", "Push enviado com sucesso para o App do Pedido #" + pedido.getId() + "!"
+        );
     }
 
     /*

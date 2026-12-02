@@ -86,4 +86,21 @@ public class ValeTrocaController {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
     }
+
+    @GetMapping("/listar")
+    public ResponseEntity<List<ValeTroca>> listarTodos() {
+        return ResponseEntity.ok(valeTrocaService.listarTodos());
+    }
+
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<?> alterarStatus(
+            @PathVariable Long id,
+            @RequestParam("ativo") boolean ativo) {
+        try {
+            ValeTroca atualizado = valeTrocaService.alterarStatus(id, ativo);
+            return ResponseEntity.ok(atualizado);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
 }
