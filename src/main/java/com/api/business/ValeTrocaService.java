@@ -1,8 +1,10 @@
 package com.api.business;
 
+import com.api.eNum.StatusVale;
 import com.api.entity.ValeTroca;
 import com.api.repository.ValeTrocaRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -96,4 +98,21 @@ public class ValeTrocaService {
 
         return ResponseEntity.ok(resposta);
     }
+
+    public List<ValeTroca> listarTodos() {
+        return valeTrocaRepository.findAll(Sort.by(Sort.Direction.DESC, "id"));
+    }
+
+    @Transactional
+    public ValeTroca alterarStatus(Long id, boolean ativo) {
+        ValeTroca vale = valeTrocaRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Cupom/Vale não encontrado."));
+
+        // Caso seu enum StatusVale use outro nome para desativado (ex.: CANCELADO), ajuste aqui
+        StatusVale novoStatus = ativo ? StatusVale.ATIVO : StatusVale.INATIVO;
+        vale.setStatus(novoStatus);
+
+        return valeTrocaRepository.save(vale);
+    }
+
 }

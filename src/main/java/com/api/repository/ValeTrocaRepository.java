@@ -4,6 +4,7 @@ import com.api.entity.ValeTroca;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -14,5 +15,7 @@ public interface ValeTrocaRepository extends JpaRepository<ValeTroca, Long> {
     Optional<ValeTroca> findByCodigoBarra(String codigoBarra);
 
     Optional<ValeTroca> findByCodigoCupom(String codigoCupom);
+
+    List<ValeTroca> findAllByOrderByIdDesc();
 
 }

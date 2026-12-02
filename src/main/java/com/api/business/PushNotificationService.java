@@ -130,6 +130,66 @@ public class PushNotificationService {
         return enviadosComSucesso;
     }
 
+    public int notificarAguardandoPagamento(Pedido pedido) {
+        if (pushService == null || pedido == null || pedido.getClienteId() == null) {
+            return 0;
+        }
+
+        String tokenPrincipal = extrairTokenPush(pedido);
+        if (tokenPrincipal == null || tokenPrincipal.isBlank()) {
+            return 0;
+        }
+
+        List<PushSubscriptionCliente> subs = subscriptionRepository.findByClienteId(pedido.getClienteId());
+        if (subs.isEmpty()) {
+            return 0;
+        }
+
+        String titulo = "Videira Natural • Pedido #" + pedido.getId();
+        String mensagem = montarMensagemPorEtapa(StatusPedido.AGUARDANDO_PAGAMENTO, pedido.getId());
+        String payload = String.format(
+                "{\"title\":\"%s\",\"body\":\"%s\",\"url\":\"/conta\",\"pedidoId\":%d}",
+                escaparJson(titulo),
+                escaparJson(mensagem),
+                pedido.getId()
+        );
+
+        int enviadosComSucesso = 0;
+
+        for (PushSubscriptionCliente sub : subs) {
+            try {
+                Notification notification = new Notification(
+                        sub.getEndpoint(),
+                        sub.getP256dh(),
+                        sub.getAuth(),
+                        payload.getBytes(StandardCharsets.UTF_8)
+                );
+                var response = pushService.send(notification);
+                int status = response.getStatusLine().getStatusCode();
+                if (status == 404 || status == 410) {
+                    subscriptionRepository.delete(sub);
+                } else if (status >= 200 && status < 300) {
+                    enviadosComSucesso++;
+                }
+            } catch (Exception e) {
+                System.err.println("Falha ao enviar Push de pagamento para cliente " + pedido.getClienteId() + ": " + e.getMessage());
+            }
+        }
+
+        return enviadosComSucesso;
+    }
+
+    private String extrairTokenPush(Pedido pedido) {
+        if (pedido == null || pedido.getClienteId() == null) {
+            return null;
+        }
+        List<PushSubscriptionCliente> subs = subscriptionRepository.findByClienteId(pedido.getClienteId());
+        if (subs == null || subs.isEmpty()) {
+            return null;
+        }
+        return subs.get(0).getEndpoint();
+    }
+
     //METODOS PRIVADOS
     private String montarMensagemPorEtapa(StatusPedido etapa, Long pedidoId) {
         return switch (etapa) {
