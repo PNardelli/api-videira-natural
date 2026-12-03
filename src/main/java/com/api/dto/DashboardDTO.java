@@ -15,6 +15,8 @@ public class DashboardDTO {
     private Long totalFornecedores;
     private BigDecimal faturamentoGeral;
 
+    private Long clientesCadastradosMes;
+
     // Alertas de Estoque e Validade (Inteligência Videira Natural)
     private List<AlertaEstoqueDTO> produtosVencendo; // Próximos 30 dias
     private List<AlertaEstoqueDTO> estoqueBaixo;
