@@ -64,6 +64,8 @@ public class LojaVirtualController {
                     if (produto != null) {
                         map.put("id", produto.getId());
                         map.put("nome", produto.getNome());
+                        map.put("observacao", produto.getObservacao());
+                        map.put("descricao", produto.getDescricao());
 
                         map.put("categoriaId",
                                 produto.getCategoria() != null

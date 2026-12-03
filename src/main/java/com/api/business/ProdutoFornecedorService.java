@@ -64,6 +64,8 @@ public class ProdutoFornecedorService {
         produtoFornecedor.setDataEntrada(LocalDateTime.now());
         produtoFornecedor.setProdutoAtivo(true);
         produtoFornecedor.setNomeProduto(produto.getNome());
+        produtoFornecedor.setDescricao(produto.getDescricao());
+        produtoFornecedor.setObservacao(produtoFornecedor.getObservacao());
         if (produto.getImagemUrl() != null){
             produtoFornecedor.setImagemUrl(produto.getImagemUrl());
         }

@@ -54,4 +54,7 @@ public class ProdutoFornecedor {
 
     @Column(name = "imagem_url")
     private String imagemUrl;
+
+    private String descricao;
+    private String observacao;
 }
