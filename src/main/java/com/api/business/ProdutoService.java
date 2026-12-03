@@ -57,7 +57,7 @@ public class ProdutoService {
         produto.setDescricao(
                 (req.getDescricao() == null || req.getDescricao().isBlank())
                         ? "DESCRIÇÃO NÃO CADASTRADA"
-                        : req.getDescricao().trim().toUpperCase()
+                        : req.getDescricao().trim()
         );        produto.setCategoria(categoria);
 
         produto.setUnidadeMedida(req.getUnidadeMedida());
@@ -67,7 +67,7 @@ public class ProdutoService {
         produto.setObservacao(
                 (req.getObservacao() == null || req.getObservacao().isBlank())
                         ? "OBSERVAÇÃO NÃO CADASTRADA"
-                        : req.getObservacao().trim().toUpperCase()
+                        : req.getObservacao().trim()
         );
         if (req.getCodigoFornecedorXml() != null){
             produto.setCodigoFornecedorXml(req.getCodigoFornecedorXml().toString());
@@ -134,6 +134,8 @@ public class ProdutoService {
         produtoExistente.setUnidadeMedida(produtoAtualizado.getUnidadeMedida());
         produtoExistente.setPrecoVenda(produtoAtualizado.getPrecoVenda());
         produtoExistente.setUltimaAtualizacao(LocalDate.now());
+        produtoExistente.setDescricao(produtoAtualizado.getDescricao());
+        produtoExistente.setObservacao(produtoAtualizado.getObservacao());
 
         //VALIDAR E TROCAR IMG NO SERVIDOR CLOUDINARY
         if (imagemAntiga != null && !imagemAntiga.isBlank()
