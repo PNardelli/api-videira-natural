@@ -10,6 +10,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
 @Service
 public class DashboardService {
@@ -32,6 +33,9 @@ public class DashboardService {
         // 1. Contagens Básicas
         dto.setTotalClientes(clienteRepository.count());
         dto.setTotalProdutos(produtoRepository.count());
+
+        String anoMesAtual = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM"));
+        dto.setClientesCadastradosMes(clienteRepository.contarCadastradosNoMes(anoMesAtual));
 
         // Referência do dia atual (00:00:00) para a Home
         LocalDate hoje = LocalDate.now(ZoneId.of("America/Sao_Paulo"));

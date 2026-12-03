@@ -45,4 +45,12 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
 """)
     Optional<Cliente> buscarPorWhatsapp(@Param("whatsapp") String whatsapp);
 
+    @Query(value = """
+    SELECT COUNT(*)
+    FROM tb_cliente
+    WHERE data_criacao IS NOT NULL
+      AND LEFT(TRIM(data_criacao), 7) = :anoMes
+    """, nativeQuery = true)
+    long contarCadastradosNoMes(@Param("anoMes") String anoMes);
+
 }
