@@ -110,6 +110,7 @@ public class LojaVirtualController {
                                     : "https://images.unsplash.com/photo-1587049352847-4d4b1263d596?q=80&w=300&auto=format&fit=crop");
 
                     map.put("img", map.get("imagemUrl"));
+                    map.put("destaqueSemana", pf.getDestaqueSemana());
 
                     return map;
 
