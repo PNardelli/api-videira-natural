@@ -132,8 +132,8 @@ public class ProdutoFornecedorService {
 
         boolean novoValor = !Boolean.TRUE.equals(pf.getDestaqueSemana());
 
-        if (novoValor && repositoryPF.countByDestaqueSemanaTrue() >= 7) {
-            throw new IllegalStateException("Limite de 7 itens em Destaque da Semana atingido. Desmarque um item antes.");
+        if (novoValor && repositoryPF.countByDestaqueSemanaTrue() >= 8) {
+            throw new IllegalStateException("Limite de 8 itens em Destaque da Semana atingido. Desmarque um item antes.");
         }
 
         pf.setDestaqueSemana(novoValor);
