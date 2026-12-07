@@ -57,4 +57,7 @@ public class ProdutoFornecedor {
 
     private String descricao;
     private String observacao;
+
+    @Column (name = "destaque_da_semana")
+    private Boolean destaqueSemana = false;
 }
