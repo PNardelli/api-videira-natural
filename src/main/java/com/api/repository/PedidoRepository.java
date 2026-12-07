@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface PedidoRepository extends JpaRepository<Pedido, Long> {
@@ -16,5 +17,7 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
     @EntityGraph(attributePaths = {"itens"})
     @Query("SELECT p FROM Pedido p WHERE p.dataHora >= :dataLimite ORDER BY p.dataHora DESC")
     List<Pedido> findRecentesComItens(@Param("dataLimite") LocalDateTime dataLimite);
+
+    Optional<Pedido> findByIfoodOrderId(String ifoodOrderId);
 
 }

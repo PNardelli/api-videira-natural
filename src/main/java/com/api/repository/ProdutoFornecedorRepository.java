@@ -1,7 +1,6 @@
 package com.api.repository;
 
 import com.api.dto.AlertaEstoqueDTO;
-import com.api.dto.BalancaProdutoDTO;
 import com.api.dto.EstoqueItemDTO;
 import com.api.dto.ProdutoFornecedorDTO;
 import com.api.entity.Fornecedor;
@@ -96,7 +95,8 @@ public interface ProdutoFornecedorRepository extends JpaRepository<ProdutoFornec
         pf.precoVenda,
         pf.dataValidade,
         pf.emPromocao,
-        pf.valorPromocional
+        pf.valorPromocional,
+        pf.destaqueSemana
     )
     FROM ProdutoFornecedor pf
     JOIN pf.produto p
@@ -151,6 +151,8 @@ public interface ProdutoFornecedorRepository extends JpaRepository<ProdutoFornec
             "    pf.quantidade = CASE WHEN :ativo = false THEN 0 ELSE pf.quantidade END " +
             "WHERE pf.produto.id = :produtoId")
     int atualizarProdutoAtivoPorProdutoId(@Param("produtoId") Long produtoId, @Param("ativo") boolean ativo);
+
+    long countByDestaqueSemanaTrue();
 
 }
 

@@ -15,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/produtos")
@@ -91,6 +92,15 @@ public class ProdutoController {
         Integer proximo = produtoRepository.encontrarMaiorCodigoNumerico();
         int codigoFinal = (proximo != null) ? proximo : 1;
         return ResponseEntity.ok(codigoFinal);
+    }
+
+    @PutMapping("/{id}/destaque-semana")
+    public ResponseEntity<?> alternarDestaqueSemana(@PathVariable Long id) {
+        boolean destaque = servicePF.alternarDestaqueSemana(id);
+        return ResponseEntity.ok(Map.of(
+                "id", id,
+                "destaqueSemana", destaque
+        ));
     }
 
 }

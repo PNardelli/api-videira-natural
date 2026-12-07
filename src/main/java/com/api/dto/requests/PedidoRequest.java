@@ -32,5 +32,9 @@ public class PedidoRequest {
     private ClientePdvDTO cliente;
 
     private String codigoCupom;
+
+    private String ifoodOrderId;
+    //IFOOD
+    private BigDecimal taxaEntrega;
 }
 

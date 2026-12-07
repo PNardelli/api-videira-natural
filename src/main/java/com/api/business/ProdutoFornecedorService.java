@@ -17,6 +17,7 @@ import com.api.uteis.Util;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -120,6 +121,24 @@ public class ProdutoFornecedorService {
         produtoRequest.setEstoqueMinimo(produtoUnico.get(0).getEstoqueMinimo());
 
         return produtoRequest;
+    }
+
+
+    // 3. No ProdutoFornecedorService.java
+    @Transactional
+    public boolean alternarDestaqueSemana(Long id) {
+        ProdutoFornecedor pf = repositoryPF.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Registro de estoque não encontrado."));
+
+        boolean novoValor = !Boolean.TRUE.equals(pf.getDestaqueSemana());
+
+        if (novoValor && repositoryPF.countByDestaqueSemanaTrue() >= 7) {
+            throw new IllegalStateException("Limite de 7 itens em Destaque da Semana atingido. Desmarque um item antes.");
+        }
+
+        pf.setDestaqueSemana(novoValor);
+        repositoryPF.save(pf);
+        return novoValor;
     }
 
 

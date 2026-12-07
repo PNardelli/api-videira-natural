@@ -25,11 +25,12 @@ public class EstoqueItemDTO {
     private LocalDate dataValidade;
     private Boolean emPromocao;
     private BigDecimal valorPromocional;
+    private Boolean destaqueSemana;
 
     // CONSTRUTOR NA ORDEM EXATA DA QUERY
     public EstoqueItemDTO(Long idVinculo, Long produtoId, String codigoProduto, String nome,
                           String fornecedorNome, BigDecimal quantidade, BigDecimal estoqueMinimo,
-                          String unidadeMedida, BigDecimal precoCompra, BigDecimal precoVenda, LocalDate dataValidade, Boolean emPromocao, BigDecimal valorPromocional) {
+                          String unidadeMedida, BigDecimal precoCompra, BigDecimal precoVenda, LocalDate dataValidade, Boolean emPromocao, BigDecimal valorPromocional, Boolean destaqueSemana) {
         this.idVinculo = idVinculo;
         this.produtoId = produtoId;
         this.codigoProduto = codigoProduto;
@@ -43,6 +44,7 @@ public class EstoqueItemDTO {
         this.dataValidade = dataValidade;
         this.emPromocao = emPromocao;
         this.valorPromocional = valorPromocional;
+        this.destaqueSemana = destaqueSemana;
     }
 
 }

@@ -24,10 +24,7 @@ import java.io.UnsupportedEncodingException;
 import java.math.BigDecimal;
 import java.text.Format;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -236,6 +233,59 @@ public class PedidoService {
         );
     }
 
+    @Transactional
+    @CacheEvict(value = "vitrineCache", allEntries = true)
+    public Pedido criarPedidoInternoIfood(String ifoodOrderId, PedidoRequest request) {
+        if (request == null || request.getItens() == null || request.getItens().isEmpty()) {
+            throw new IllegalArgumentException("O pedido do iFood não possui itens.");
+        }
+
+        if (ifoodOrderId != null) {
+            Optional<Pedido> pedidoExistente = pedidoRepository.findByIfoodOrderId(ifoodOrderId);
+            if (pedidoExistente.isPresent()) {
+                return pedidoExistente.get();
+            }
+        }
+
+        Pedido pedido = new Pedido();
+        pedido.setIfoodOrderId(ifoodOrderId);
+        pedido.setCanalVenda(TipoVenda.IFOOD);
+        pedido.setTipoEntrega(request.getTipoEntrega() != null ? request.getTipoEntrega() : TipoEntrega.DELIVERY);
+
+        if (request.getCliente() != null) {
+            pedido.setClienteId(request.getCliente().id());
+            pedido.setClienteNome(request.getCliente().nome());
+            pedido.setWhatsapp(request.getCliente().whatsapp());
+
+            if (request.getCliente().cep() != null && !request.getCliente().cep().isBlank()) {
+                pedido.setLogradouro(request.getCliente().logradouro());
+                pedido.setNumero(request.getCliente().numero());
+                pedido.setBairro(request.getCliente().bairro());
+                pedido.setCep(request.getCliente().cep());
+                pedido.setComplemento(request.getCliente().complemento());
+            }
+        }
+
+        pedido.setSubtotal(request.getSubtotal());
+        pedido.setDesconto(request.getDesconto() != null ? request.getDesconto() : BigDecimal.ZERO);
+        pedido.setValorFrete(request.getAcrescimo() != null ? request.getAcrescimo() : BigDecimal.ZERO);
+        pedido.setTotalFinal(request.getTotalFinal());
+        pedido.setCodigoCupom(request.getCodigoCupom());
+        pedido.setDataHora(LocalDateTime.now());
+        pedido.setEtapa(StatusPedido.AGUARDANDO_PAGAMENTO);
+
+        if (request.getFormaPagamento() != null && !request.getFormaPagamento().isBlank()) {
+            pedido.setFormaPagamento(FormaPagamento.valueOf(request.getFormaPagamento().trim().toUpperCase()));
+        }
+
+        pedido.setProduto(montarDescricaoProdutos(request.getItens()));
+
+        Pedido pedidoCriado = pedidoRepository.save(pedido);
+        processarItensEFracionarLotes(pedidoCriado, request.getItens());
+
+        return pedidoCriado;
+    }
+
     /*
     METODOS PRIVADOS
      */
@@ -306,7 +356,9 @@ public class PedidoService {
 
         for (var itemRequest : itensRequest) {
             TipoVenda canalVenda = pedidoCriado.getCanalVenda();
-            if (canalVenda.equals(TipoVenda.APP) && !itemRequest.getIsUnidade()){
+
+            boolean ehPesoEmGramas = Boolean.FALSE.equals(itemRequest.getIsUnidade());
+            if ((canalVenda.equals(TipoVenda.APP) || canalVenda.equals(TipoVenda.IFOOD)) && ehPesoEmGramas) {
                 BigDecimal quantidadeConvertida = itemRequest.getQuantidade().divide(BigDecimal.valueOf(1000));
                 itemRequest.setQuantidade(quantidadeConvertida);
             }

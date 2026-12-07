@@ -70,4 +70,6 @@ public class Pedido {
     private String codigoCupom;
 
     private Boolean pagoLoja = false;
+
+    private String ifoodOrderId;
 }
