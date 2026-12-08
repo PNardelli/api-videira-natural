@@ -7,12 +7,14 @@ import com.api.repository.ProdutoRepository;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 @Service
 public class CatalogoIaService {
@@ -25,28 +27,43 @@ public class CatalogoIaService {
     }
 
     public List<ProdutoBotDTO> listarProdutosDisponiveis() {
-        descricoesPorId.clear();
-        return produtoRepository.findAll().stream()
+        Map<Long, String> novoCache = new ConcurrentHashMap<>();
+
+        List<ProdutoBotDTO> disponiveis = produtoRepository.findAll().stream()
                 .filter(Objects::nonNull)
                 .filter(Produto::isAtivo)
-                .map(this::converterParaDto)
+                .map(produto -> converterParaDto(produto, novoCache))
                 .filter(dto -> dto.estoque() == null || dto.estoque() > 0)
                 .toList();
+
+        descricoesPorId.clear();
+        descricoesPorId.putAll(novoCache);
+        return disponiveis;
     }
 
     public String obterDescricaoProduto(Long produtoId) {
-        return descricoesPorId.getOrDefault(produtoId, "");
+        if (produtoId == null) {
+            return "";
+        }
+
+        String emCache = descricoesPorId.get(produtoId);
+        if (emCache != null && !emCache.isBlank()) {
+            return emCache;
+        }
+
+        return produtoRepository.findById(produtoId)
+                .map(produto -> {
+                    String desc = extrairDescricaoCombinada(produto, escolherLoteReferencia(produto));
+                    if (!desc.isBlank()) {
+                        descricoesPorId.put(produtoId, desc);
+                    }
+                    return desc;
+                })
+                .orElse("");
     }
 
-    private ProdutoBotDTO converterParaDto(Produto produto) {
-        List<ProdutoFornecedor> lotes = produto.getFornecedores() != null
-                ? produto.getFornecedores()
-                : Collections.emptyList();
-
-        List<ProdutoFornecedor> lotesAtivos = lotes.stream()
-                .filter(Objects::nonNull)
-                .filter(pf -> pf.getProdutoAtivo() == null || Boolean.TRUE.equals(pf.getProdutoAtivo()))
-                .toList();
+    private ProdutoBotDTO converterParaDto(Produto produto, Map<Long, String> cacheDestino) {
+        List<ProdutoFornecedor> lotesAtivos = listarLotesAtivos(produto);
 
         BigDecimal somaEstoque = lotesAtivos.stream()
                 .map(ProdutoFornecedor::getQuantidade)
@@ -57,18 +74,8 @@ public class CatalogoIaService {
                 ? somaEstoque.intValue()
                 : 0;
 
-        ProdutoFornecedor lotePromocao = lotesAtivos.stream()
-                .filter(pf -> Boolean.TRUE.equals(pf.getEmPromocao()))
-                .filter(pf -> pf.getValorPromocional() != null && pf.getValorPromocional().compareTo(BigDecimal.ZERO) > 0)
-                .findFirst()
-                .orElse(null);
-
-        ProdutoFornecedor loteReferencia = lotePromocao != null
-                ? lotePromocao
-                : lotesAtivos.stream()
-                .filter(pf -> pf.getPrecoVenda() != null && pf.getPrecoVenda().compareTo(BigDecimal.ZERO) > 0)
-                .min(Comparator.comparing(ProdutoFornecedor::getPrecoVenda))
-                .orElse(null);
+        ProdutoFornecedor lotePromocao = buscarLotePromocao(lotesAtivos);
+        ProdutoFornecedor loteReferencia = escolherLoteReferencia(produto, lotesAtivos, lotePromocao);
 
         BigDecimal precoOriginal = loteReferencia != null && loteReferencia.getPrecoVenda() != null
                 ? loteReferencia.getPrecoVenda()
@@ -93,15 +100,9 @@ public class CatalogoIaService {
                 produto.getImagemUrl()
         );
 
-        String descricaoCombinada = mergeDescriptions(
-                produto.getDescricao(),
-                produto.getObservacao(),
-                loteReferencia != null ? loteReferencia.getDescricao() : null,
-                loteReferencia != null ? loteReferencia.getObservacao() : null
-        );
-
+        String descricaoCombinada = extrairDescricaoCombinada(produto, loteReferencia);
         if (produto.getId() != null && !descricaoCombinada.isBlank()) {
-            descricoesPorId.put(produto.getId(), descricaoCombinada);
+            cacheDestino.put(produto.getId(), descricaoCombinada);
         }
 
         return new ProdutoBotDTO(
@@ -119,14 +120,61 @@ public class CatalogoIaService {
         );
     }
 
+    private List<ProdutoFornecedor> listarLotesAtivos(Produto produto) {
+        List<ProdutoFornecedor> lotes = produto.getFornecedores() != null
+                ? produto.getFornecedores()
+                : Collections.emptyList();
+
+        return lotes.stream()
+                .filter(Objects::nonNull)
+                .filter(pf -> pf.getProdutoAtivo() == null || Boolean.TRUE.equals(pf.getProdutoAtivo()))
+                .toList();
+    }
+
+    private ProdutoFornecedor buscarLotePromocao(List<ProdutoFornecedor> lotesAtivos) {
+        return lotesAtivos.stream()
+                .filter(pf -> Boolean.TRUE.equals(pf.getEmPromocao()))
+                .filter(pf -> pf.getValorPromocional() != null && pf.getValorPromocional().compareTo(BigDecimal.ZERO) > 0)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private ProdutoFornecedor escolherLoteReferencia(Produto produto) {
+        List<ProdutoFornecedor> lotesAtivos = listarLotesAtivos(produto);
+        return escolherLoteReferencia(produto, lotesAtivos, buscarLotePromocao(lotesAtivos));
+    }
+
+    private ProdutoFornecedor escolherLoteReferencia(
+            Produto produto,
+            List<ProdutoFornecedor> lotesAtivos,
+            ProdutoFornecedor lotePromocao
+    ) {
+        if (lotePromocao != null) {
+            return lotePromocao;
+        }
+        return lotesAtivos.stream()
+                .filter(pf -> pf.getPrecoVenda() != null && pf.getPrecoVenda().compareTo(BigDecimal.ZERO) > 0)
+                .min(Comparator.comparing(ProdutoFornecedor::getPrecoVenda))
+                .orElse(null);
+    }
+
+    private String extrairDescricaoCombinada(Produto produto, ProdutoFornecedor loteReferencia) {
+        return mergeDescriptions(
+                produto.getDescricao(),
+                produto.getObservacao(),
+                loteReferencia != null ? loteReferencia.getDescricao() : null,
+                loteReferencia != null ? loteReferencia.getObservacao() : null
+        );
+    }
+
     private String mergeDescriptions(String... partes) {
         if (partes == null) return "";
-        return java.util.Arrays.stream(partes)
+        return Arrays.stream(partes)
                 .filter(Objects::nonNull)
                 .map(String::trim)
                 .filter(s -> !s.isBlank())
                 .distinct()
-                .collect(java.util.stream.Collectors.joining(" | "));
+                .collect(Collectors.joining(" | "));
     }
 
     private String firstNonBlank(String a, String b) {
