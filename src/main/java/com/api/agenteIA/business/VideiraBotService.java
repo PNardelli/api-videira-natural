@@ -4,7 +4,6 @@ import com.api.agenteIA.dto.BotConversaRequest;
 import com.api.agenteIA.dto.BotConversaResponse;
 import com.api.agenteIA.dto.ProdutoBotDTO;
 import com.api.agenteIA.entity.ConhecimentoBot;
-import org.springframework.context.annotation.Fallback;
 import org.springframework.stereotype.Service;
 
 import java.text.Normalizer;
@@ -43,7 +42,7 @@ public class VideiraBotService {
 
         if (mensagemOriginal.isBlank()) {
             return new BotConversaResponse(
-                    "Como posso ajudar você hoje? Pergunte sobre chás, ervas, temperos, benefícios ou o que é bom para o dia a dia.",
+                    "Como posso ajudar hoje? Pergunta sobre chás, ervas, temperos, benefícios ou o que é bom para o dia a dia.",
                     List.of()
             );
         }
@@ -63,18 +62,25 @@ public class VideiraBotService {
 
         // 1. Verifica conhecimento já aprovado/treinado pelo dono
         Optional<ConhecimentoBot> aprovadoOpt = conhecimentoIaService.buscarConhecimentoAprovado(mensagem);
+        if (aprovadoOpt.isEmpty() && !mensagem.equals(mensagemOriginal)) {
+            aprovadoOpt = conhecimentoIaService.buscarConhecimentoAprovado(mensagemOriginal);
+        }
+
         if (aprovadoOpt.isPresent()) {
             ConhecimentoBot conhecimento = aprovadoOpt.get();
             List<Long> idsVinculados = conhecimentoIaService.extrairProdutoIds(conhecimento);
 
-            List<ProdutoBotDTO> produtosVinculados = catalogo.stream()
-                    .filter(p -> p.id() != null && idsVinculados.contains(p.id()))
+            Map<Long, ProdutoBotDTO> porId = catalogo.stream()
+                    .filter(p -> p.id() != null)
+                    .collect(Collectors.toMap(ProdutoBotDTO::id, p -> p, (a, b) -> a));
+
+            List<ProdutoBotDTO> produtosVinculados = idsVinculados.stream()
+                    .filter(Objects::nonNull)
+                    .map(porId::get)
+                    .filter(Objects::nonNull)
+                    .distinct()
                     .limit(4)
                     .toList();
-
-            if (produtosVinculados.isEmpty()) {
-                produtosVinculados = buscarProdutosRelevantes(mensagem, catalogo, 4);
-            }
 
             if (pediuOutro) {
                 Set<Long> jaMostrados = produtosJaMostradosPorSessao.getOrDefault(sessaoId, Set.of());
@@ -93,7 +99,7 @@ public class VideiraBotService {
 
             String textoResposta = (conhecimento.getRespostaOficial() != null && !conhecimento.getRespostaOficial().isBlank())
                     ? conhecimento.getRespostaOficial().trim()
-                    : "Encontrei estas opções relacionadas para você:";
+                    : "Encontrei estas opções relacionadas para ti:";
 
             return new BotConversaResponse(textoResposta, produtosVinculados);
         }
@@ -122,14 +128,14 @@ public class VideiraBotService {
             }
 
             return new BotConversaResponse(
-                    "Encontrei estas opções disponíveis no catálogo. Toque em \"+ Adicionar\" para incluir no seu carrinho:",
+                    "Encontrei estas opções disponíveis no catálogo. Toca em \"+ Adicionar\" para incluir no teu carrinho:",
                     encontrados
             );
         }
 
         if (pediuOutro) {
             return new BotConversaResponse(
-                    "No momento não encontrei outras opções diferentes para esse assunto no catálogo. Quer perguntar sobre outro tema ou produto?",
+                    "No momento não encontrei outras opções diferentes para esse assunto no catálogo. Queres perguntar sobre outro tema ou produto?",
                     List.of()
             );
         }
