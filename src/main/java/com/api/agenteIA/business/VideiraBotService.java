@@ -4,6 +4,7 @@ import com.api.agenteIA.dto.BotConversaRequest;
 import com.api.agenteIA.dto.BotConversaResponse;
 import com.api.agenteIA.dto.ProdutoBotDTO;
 import com.api.agenteIA.entity.ConhecimentoBot;
+import org.springframework.context.annotation.Fallback;
 import org.springframework.stereotype.Service;
 
 import java.text.Normalizer;
@@ -14,9 +15,14 @@ import java.util.stream.Collectors;
 @Service
 public class VideiraBotService {
 
+    private static final String MENSAGEM_FALLBACK =
+            "Desculpa por isso, eu não entendi, sou uma IA aprendendo, pode ser mais específico?";
+
     private final CatalogoIaService catalogoIaService;
     private final ConhecimentoIaService conhecimentoIaService;
+
     private final Map<String, String> ultimoAssuntoPorSessao = new ConcurrentHashMap<>();
+    private final Map<String, Set<Long>> produtosJaMostradosPorSessao = new ConcurrentHashMap<>();
 
     public VideiraBotService(
             CatalogoIaService catalogoIaService,
@@ -37,12 +43,21 @@ public class VideiraBotService {
 
         if (mensagemOriginal.isBlank()) {
             return new BotConversaResponse(
-                    "Como posso ajudar você hoje? Pergunte sobre produtos, usos, promoções ou disponibilidade.",
+                    "Como posso ajudar você hoje? Pergunte sobre chás, ervas, temperos, benefícios ou o que é bom para o dia a dia.",
                     List.of()
             );
         }
 
         String mensagem = resolverContextoMensagem(sessaoId, mensagemOriginal);
+        String mensagemNorm = normalizar(mensagem);
+
+        boolean pediuOutro = mensagemNorm.contains("outro")
+                || mensagemNorm.contains("outra")
+                || mensagemNorm.contains("mais algum")
+                || mensagemNorm.contains("mais alguma")
+                || mensagemNorm.contains("tem mais")
+                || mensagemNorm.contains("alguma outra opcao")
+                || mensagemNorm.contains("outra opcao");
 
         List<ProdutoBotDTO> catalogo = catalogoIaService.listarProdutosDisponiveis();
 
@@ -61,6 +76,15 @@ public class VideiraBotService {
                 produtosVinculados = buscarProdutosRelevantes(mensagem, catalogo, 4);
             }
 
+            if (pediuOutro) {
+                Set<Long> jaMostrados = produtosJaMostradosPorSessao.getOrDefault(sessaoId, Set.of());
+                produtosVinculados = produtosVinculados.stream()
+                        .filter(p -> p.id() == null || !jaMostrados.contains(p.id()))
+                        .toList();
+            }
+
+            registrarProdutosMostrados(sessaoId, produtosVinculados);
+
             if (!produtosVinculados.isEmpty()) {
                 ultimoAssuntoPorSessao.put(sessaoId, produtosVinculados.get(0).nome());
             } else if (conhecimento.getPerguntaExemplo() != null && !conhecimento.getPerguntaExemplo().isBlank()) {
@@ -74,15 +98,17 @@ public class VideiraBotService {
             return new BotConversaResponse(textoResposta, produtosVinculados);
         }
 
-        // 2. Busca direta no catálogo de produtos disponíveis
-        List<ProdutoBotDTO> encontrados = buscarProdutosRelevantes(mensagem, catalogo, 6);
+        // 2. Busca direta no catálogo de produtos disponíveis (somente quando há correspondência real)
+        Set<Long> jaMostrados = produtosJaMostradosPorSessao.getOrDefault(sessaoId, Set.of());
+        List<ProdutoBotDTO> encontrados = buscarProdutosRelevantes(mensagem, catalogo, 6).stream()
+                .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
+                .toList();
+
         if (!encontrados.isEmpty()) {
+            registrarProdutosMostrados(sessaoId, encontrados);
             ultimoAssuntoPorSessao.put(sessaoId, encontrados.get(0).nome());
 
-            boolean pediuUsoOuBeneficio = normalizar(mensagem).contains("para que serve")
-                    || normalizar(mensagem).contains("serve para")
-                    || normalizar(mensagem).contains("beneficio")
-                    || normalizar(mensagem).contains("como usar");
+            boolean pediuUsoOuBeneficio = ehPerguntaPopularDeUsoOuBeneficio(mensagemNorm);
 
             if (pediuUsoOuBeneficio) {
                 ProdutoBotDTO principal = encontrados.get(0);
@@ -101,16 +127,55 @@ public class VideiraBotService {
             );
         }
 
-        // 3. Não soube responder -> registra na fila de validação do dono
-        conhecimentoIaService.registrarPerguntaPendente(mensagem);
+        if (pediuOutro) {
+            return new BotConversaResponse(
+                    "No momento não encontrei outras opções diferentes para esse assunto no catálogo. Quer perguntar sobre outro tema ou produto?",
+                    List.of()
+            );
+        }
 
-        return new BotConversaResponse(
-                "Ainda não tenho essa resposta cadastrada por aqui, mas já enviei sua dúvida para o painel da Videira Natural para validarmos e adicionarmos à base. Posso te ajudar com outro produto ou categoria?",
-                List.of()
-        );
+        // 3. Não soube responder -> registra pendência (se não for ruído curto) e retorna fallback
+        if (deveRegistrarPendencia(mensagemNorm)) {
+            conhecimentoIaService.registrarPerguntaPendente(mensagem);
+        }
+
+        return new BotConversaResponse(MENSAGEM_FALLBACK, List.of());
     }
 
-    // METODOS PRIVADOS.
+    // METODOS PRIVADOS
+    private boolean deveRegistrarPendencia(String norm) {
+        if (norm.isBlank() || norm.length() < 3) {
+            return false;
+        }
+        Set<String> ruidos = Set.of(
+                "oi", "ola", "oii", "oiii", "ok", "okay", "blz", "beleza",
+                "valeu", "obrigado", "obrigada", "vlw", "sim", "nao", "não", "teste"
+        );
+        return !ruidos.contains(norm);
+    }
+
+    private boolean ehPerguntaPopularDeUsoOuBeneficio(String norm) {
+        return norm.contains("para que serve")
+                || norm.contains("serve para")
+                || norm.contains("beneficio")
+                || norm.contains("como usar")
+                || norm.contains("como toma")
+                || norm.contains("como tomar")
+                || norm.contains("como prepara")
+                || norm.contains("como preparar")
+                || norm.contains("o que e bom para")
+                || norm.contains("oque e bom para")
+                || norm.contains("bom para")
+                || norm.contains("o que eu posso tomar")
+                || norm.contains("o que posso tomar")
+                || norm.contains("oque eu posso tomar")
+                || norm.contains("oque posso tomar")
+                || norm.contains("posso tomar para")
+                || norm.contains("tomar para")
+                || norm.contains("eu quero saber")
+                || norm.contains("quero saber");
+    }
+
     private String resolverContextoMensagem(String sessaoId, String mensagem) {
         String norm = normalizar(mensagem);
         boolean pareceContinuacao = norm.startsWith("e ")
@@ -118,14 +183,31 @@ public class VideiraBotService {
                 || norm.equals("e para que serve")
                 || norm.startsWith("como usa")
                 || norm.startsWith("como toma")
+                || norm.startsWith("como tomar")
                 || norm.startsWith("qual o valor")
-                || norm.startsWith("quanto custa");
+                || norm.startsWith("quanto custa")
+                || norm.contains("outro")
+                || norm.contains("outra")
+                || norm.contains("mais algum")
+                || norm.contains("mais alguma")
+                || norm.contains("tem mais")
+                || norm.contains("indica");
 
         String ultimoAssunto = ultimoAssuntoPorSessao.get(sessaoId);
         if (pareceContinuacao && ultimoAssunto != null && !ultimoAssunto.isBlank()) {
-            return mensagem + " (" + ultimoAssunto + ")";
+            return ultimoAssunto + " " + mensagem;
         }
         return mensagem;
+    }
+
+    private void registrarProdutosMostrados(String sessaoId, List<ProdutoBotDTO> produtos) {
+        if (produtos == null || produtos.isEmpty()) return;
+        Set<Long> set = produtosJaMostradosPorSessao.computeIfAbsent(sessaoId, k -> ConcurrentHashMap.newKeySet());
+        for (ProdutoBotDTO p : produtos) {
+            if (p.id() != null) {
+                set.add(p.id());
+            }
+        }
     }
 
     private List<ProdutoBotDTO> buscarProdutosRelevantes(String consulta, List<ProdutoBotDTO> catalogo, int limite) {
@@ -137,7 +219,11 @@ public class VideiraBotService {
         Set<String> stopwords = Set.of(
                 "para", "que", "serve", "qual", "quais", "tem", "temos", "voces", "vocês",
                 "como", "onde", "uma", "umas", "uns", "dos", "das", "com", "por", "pra",
-                "de", "do", "da", "em", "no", "na", "os", "as", "e"
+                "de", "do", "da", "em", "no", "na", "os", "as", "e",
+                "eu", "quero", "saber", "bom", "boa", "posso", "pode", "tomar", "toma",
+                "usar", "usa", "preparar", "prepara", "cha", "chá", "natural", "naturais",
+                "produto", "produtos", "algum", "alguma", "outro", "outra", "outros", "outras",
+                "mais", "indicar", "indica", "ajuda", "ajudar", "mostrar", "mostra"
         );
 
         List<String> termos = Arrays.stream(consultaNorm.split("\\s+"))
