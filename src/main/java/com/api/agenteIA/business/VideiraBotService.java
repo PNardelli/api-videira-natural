@@ -2,6 +2,7 @@ package com.api.agenteIA.business;
 
 import com.api.agenteIA.dto.BotConversaRequest;
 import com.api.agenteIA.dto.BotConversaResponse;
+import com.api.agenteIA.dto.ItemCarrinhoBotDTO;
 import com.api.agenteIA.dto.ProdutoBotDTO;
 import com.api.agenteIA.entity.ConhecimentoBot;
 import org.springframework.stereotype.Service;
@@ -9,6 +10,8 @@ import org.springframework.stereotype.Service;
 import java.text.Normalizer;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -16,6 +19,12 @@ public class VideiraBotService {
 
     private static final String MENSAGEM_FALLBACK =
             "Desculpa por isso, eu não entendi, sou uma IA aprendendo, pode ser mais específico?";
+
+    // Captura padrões como: "200g de albumina", "0,5 kg albumina", "2 potes de creatina", "3 creatina"
+    private static final Pattern PADRAO_ITEM_PEDIDO = Pattern.compile(
+            "(?:^|\\b)(\\d+(?:[.,]\\d+)?)\\s*(kg|kilos?|quilos?|g|gr|gramas?|un|unid(?:ade|ades)?|potes?|pacotes?|caixas?|pct)?\\s*(?:de\\s+|do\\s+|da\\s+|dos\\s+|das\\s+)?([a-z0-9\\s]{2,50})$",
+            Pattern.CASE_INSENSITIVE
+    );
 
     private static final Set<String> STOPWORDS = Set.of(
             "para", "que", "serve", "qual", "quais", "tem", "temos", "voces", "vocês",
@@ -27,7 +36,8 @@ public class VideiraBotService {
             "mais", "indicar", "indica", "indique", "ajuda", "ajudar", "mostrar", "mostra",
             "dele", "dela", "deles", "delas", "tenha", "ter", "sobre", "voce", "você",
             "me", "diga", "fale", "algo", "preciso", "nao", "não", "consigo", "estou",
-            "ando", "muito", "pouco", "hoje", "agora", "desses", "dessas", "entre"
+            "ando", "muito", "pouco", "hoje", "agora", "desses", "dessas", "entre",
+            "adiciona", "adicionar", "coloca", "colocar", "bota", "botar", "manda", "mandar", "pegar", "comprar"
     );
 
     private final CatalogoIaService catalogoIaService;
@@ -55,7 +65,7 @@ public class VideiraBotService {
 
         if (mensagemOriginal.isBlank()) {
             return new BotConversaResponse(
-                    "Como posso ajudar você hoje? Pergunte por um produto, objetivo, chá ou tempero.",
+                    "Como posso ajudar você hoje? Pergunte por um produto, objetivo, ou mande sua lista de pedido!",
                     List.of()
             );
         }
@@ -70,7 +80,15 @@ public class VideiraBotService {
                 catalogo
         );
 
-        // 1. Contra-resposta sobre os produtos ativos na conversa atual
+        // 0. INTENÇÃO DE FAZER PEDIDO / LISTA COM QUANTIDADES (ex.: "quero 200g de albumina e 1 creatina")
+        Optional<BotConversaResponse> pedidoPorLista = tentarProcessarPedidoLista(
+                sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
+        );
+        if (pedidoPorLista.isPresent()) {
+            return pedidoPorLista.get();
+        }
+
+        // 1. CONTRA-RESPOSTA SOBRE OS PRODUTOS ATIVOS NA CONVERSA ATUAL
         if (!emContexto.isEmpty()) {
             Optional<BotConversaResponse> contraResposta = tentarResolverContraResposta(
                     sessaoId, mensagemNorm, emContexto, jaMostrados, pediuOutro
@@ -80,7 +98,7 @@ public class VideiraBotService {
             }
         }
 
-        // 2. Palavras-chave treinadas -> Produtos vinculados com ID
+        // 2. PALAVRAS-CHAVE TREINADAS -> PRODUTOS VINCULADOS
         Optional<ConhecimentoBot> aprovadoOpt = conhecimentoIaService.buscarConhecimentoAprovado(mensagemOriginal);
         if (aprovadoOpt.isPresent()) {
             ConhecimentoBot conhecimento = aprovadoOpt.get();
@@ -96,7 +114,6 @@ public class VideiraBotService {
                     .filter(Objects::nonNull)
                     .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
                     .distinct()
-                    .limit(6)
                     .toList();
 
             if (!vinculados.isEmpty()) {
@@ -119,13 +136,13 @@ public class VideiraBotService {
             if (vinculados.size() >= 2) {
                 String nomes = formatarListaNomes(vinculados);
                 return new BotConversaResponse(
-                        "Aqui está " + nomes + ". Qual você quer saber mais ou tem alguma preferência?",
+                        "Aqui está " + nomes + ". Qual você quer saber mais ou deseja adicionar ao pedido?",
                         vinculados
                 );
             }
         }
 
-        // 3. Nome específico de produto no catálogo
+        // 3. NOME ESPECÍFICO DE PRODUTO NO CATÁLOGO
         List<ProdutoBotDTO> porNome = buscarPorNomeProduto(mensagemOriginal, catalogo, 6).stream()
                 .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
                 .toList();
@@ -136,7 +153,7 @@ public class VideiraBotService {
             return montarRespostaDetalheProduto(porNome.get(0), porNome);
         }
 
-        // 4. Busca por descrição / categoria com palavra inteira
+        // 4. BUSCA POR DESCRIÇÃO / CATEGORIA COM PALAVRA INTEIRA
         List<ProdutoBotDTO> porDescricao = buscarPorDescricaoOuCategoria(mensagemOriginal, catalogo, 5).stream()
                 .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
                 .toList();
@@ -163,7 +180,159 @@ public class VideiraBotService {
             );
         }
 
+        registrarPendenteSeRelevante(mensagemOriginal, mensagemNorm);
         return new BotConversaResponse(MENSAGEM_FALLBACK, List.of());
+    }
+
+    // =========================================================================
+    // PEDIDO NATURAL / LISTA COM QUANTIDADES (EX.: "200g de albumina e 1 creatina")
+    // =========================================================================
+    private Optional<BotConversaResponse> tentarProcessarPedidoLista(
+            String sessaoId,
+            String mensagemOriginal,
+            String mensagemNorm,
+            List<ProdutoBotDTO> catalogo,
+            List<ProdutoBotDTO> emContexto
+    ) {
+        // Cliente disse apenas "quero fazer meu pedido" sem informar os itens
+        if (mensagemNorm.matches("^(quero |gostaria de |vou )?(fazer|montar|iniciar|comecar) (um |o |meu )?pedido$")) {
+            return Optional.of(new BotConversaResponse(
+                    "Perfeito! Pode me mandar os itens e as quantidades direto aqui no chat.\n\nEx.: `200g de albumina, 100g de camomila e 1 creatina`.\n\nDepois é só pedir **\"ver meu pedido\"** ou **\"meu subtotal\"** para conferir!",
+                    List.of()
+            ));
+        }
+
+        // Caso especial: há 1 produto em foco na conversa e o cliente manda só a quantidade ("quero 200g", "bota 2")
+        if (emContexto.size() == 1 && mensagemNorm.matches("^(quero|bota|coloca|adiciona|manda|pega)?\\s*\\d+(?:[.,]\\d+)?\\s*(kg|kilos?|quilos?|g|gr|gramas?|un|unid(?:ade|ades)?|potes?|pacotes?)?$")) {
+            ProdutoBotDTO alvo = emContexto.get(0);
+            String fraseComNome = mensagemOriginal + " " + alvo.nome();
+            return processarTrechosPedido(sessaoId, List.of(fraseComNome), catalogo);
+        }
+
+        // Quebra por vírgula, quebra de linha, ponto-e-vírgula ou " e " seguido de número
+        String[] partes = mensagemOriginal.split("[,;\\n]+|\\s+e\\s+(?=\\d)");
+        List<String> trechosComQuantidade = new ArrayList<>();
+
+        for (String parte : partes) {
+            String limpa = limparVerbosIniciaisPedido(normalizar(parte));
+            if (PADRAO_ITEM_PEDIDO.matcher(limpa).find()) {
+                trechosComQuantidade.add(limpa);
+            }
+        }
+
+        if (trechosComQuantidade.isEmpty()) {
+            return Optional.empty();
+        }
+
+        return processarTrechosPedido(sessaoId, trechosComQuantidade, catalogo);
+    }
+
+    private Optional<BotConversaResponse> processarTrechosPedido(
+            String sessaoId,
+            List<String> trechosNorm,
+            List<ProdutoBotDTO> catalogo
+    ) {
+        List<ItemCarrinhoBotDTO> adicionados = new ArrayList<>();
+        List<String> linhasConfirmacao = new ArrayList<>();
+        List<String> avisos = new ArrayList<>();
+
+        for (String trecho : trechosNorm) {
+            Matcher m = PADRAO_ITEM_PEDIDO.matcher(trecho);
+            if (!m.find()) continue;
+
+            double valorQtd;
+            try {
+                valorQtd = Double.parseDouble(m.group(1).replace(",", "."));
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            if (valorQtd <= 0) continue;
+
+            String unidadeInformada = m.group(2) != null ? m.group(2).toLowerCase(Locale.ROOT) : "";
+            String nomeBuscado = m.group(3) != null ? m.group(3).trim() : "";
+
+            List<ProdutoBotDTO> encontrados = buscarPorNomeProduto(nomeBuscado, catalogo, 1);
+            if (encontrados.isEmpty()) {
+                avisos.add("• Não encontrei **" + nomeBuscado + "** no catálogo.");
+                continue;
+            }
+
+            ProdutoBotDTO produto = encontrados.get(0);
+            int estoqueDisponivel = produto.estoque() != null ? produto.estoque() : 0;
+
+            if (estoqueDisponivel <= 0) {
+                avisos.add("• **" + produto.nome() + "** está indisponível no momento.");
+                continue;
+            }
+
+            int quantidadeFinal;
+            String textoQtd;
+
+            if (produto.vendaPorPeso()) {
+                int gramasPedidas;
+                if (unidadeInformada.startsWith("k") || unidadeInformada.startsWith("q")) {
+                    gramasPedidas = (int) Math.round(valorQtd * 1000);
+                } else if (unidadeInformada.startsWith("g")) {
+                    gramasPedidas = (int) Math.round(valorQtd);
+                } else {
+                    // Se o cliente não escreveu "g" nem "kg", valores <= 10 assumimos kg (ex.: "1 albumina" = 1000g), acima disso gramas
+                    gramasPedidas = valorQtd <= 10 ? (int) Math.round(valorQtd * 1000) : (int) Math.round(valorQtd);
+                }
+
+                if (gramasPedidas > estoqueDisponivel) {
+                    quantidadeFinal = estoqueDisponivel;
+                    textoQtd = quantidadeFinal + "g (máximo disponível em estoque)";
+                } else {
+                    quantidadeFinal = gramasPedidas;
+                    textoQtd = quantidadeFinal + "g";
+                }
+            } else {
+                int unidPedidas = Math.max(1, (int) Math.round(valorQtd));
+                if (unidPedidas > estoqueDisponivel) {
+                    quantidadeFinal = estoqueDisponivel;
+                    textoQtd = quantidadeFinal + " un. (máximo disponível em estoque)";
+                } else {
+                    quantidadeFinal = unidPedidas;
+                    textoQtd = quantidadeFinal + " un.";
+                }
+            }
+
+            if (quantidadeFinal <= 0) continue;
+
+            adicionados.add(new ItemCarrinhoBotDTO(produto, quantidadeFinal));
+            linhasConfirmacao.add("✅ **" + textoQtd + "** de **" + produto.nome() + "**");
+        }
+
+        if (adicionados.isEmpty() && avisos.isEmpty()) {
+            return Optional.empty();
+        }
+
+        if (!adicionados.isEmpty()) {
+            List<ProdutoBotDTO> produtosAdicionados = adicionados.stream()
+                    .map(ItemCarrinhoBotDTO::produto)
+                    .toList();
+            contextoProdutosPorSessao.put(sessaoId, produtosAdicionados);
+            registrarMostrados(sessaoId, produtosAdicionados);
+        }
+
+        StringBuilder sb = new StringBuilder();
+        if (!linhasConfirmacao.isEmpty()) {
+            sb.append("Adicionei ao seu pedido:\n").append(String.join("\n", linhasConfirmacao));
+        }
+        if (!avisos.isEmpty()) {
+            if (!sb.isEmpty()) sb.append("\n\n");
+            sb.append(String.join("\n", avisos));
+        }
+        sb.append("\n\nSe quiser conferir tudo, digite **\"ver meu pedido\"** ou clique abaixo para finalizar.");
+
+        return Optional.of(new BotConversaResponse(sb.toString(), List.of(), adicionados));
+    }
+
+    private String limparVerbosIniciaisPedido(String norm) {
+        return norm.replaceFirst(
+                "^(eu\\s+)?(quero|queria|gostaria\\s+de|vou\\s+querer|me\\s+ve|me\\s+da|bota|coloca|adiciona|acrescenta|manda|pega|inclui|comprar)\\s+",
+                ""
+        ).trim();
     }
 
     private Optional<BotConversaResponse> tentarResolverContraResposta(
@@ -259,9 +428,30 @@ public class VideiraBotService {
 
         String texto = (desc != null && !desc.isBlank())
                 ? "**" + principal.nome() + "**" + precoStr + ": " + desc
-                : "Aqui está **" + principal.nome() + "**" + precoStr + ". Toque em \"+ Adicionar\" para incluir no carrinho:";
+                : "Aqui está **" + principal.nome() + "**" + precoStr + ". Toque em \"+ Adicionar\" ou diga a quantidade que deseja:";
 
         return new BotConversaResponse(texto, cards);
+    }
+
+    private void registrarPendenteSeRelevante(String mensagemOriginal, String mensagemNorm) {
+        if (mensagemOriginal == null || mensagemOriginal.isBlank() || mensagemNorm.length() < 3) {
+            return;
+        }
+        Set<String> ruidos = Set.of(
+                "oi", "ola", "bom dia", "boa tarde", "boa noite",
+                "ok", "blz", "beleza", "valeu", "obrigado", "obrigada", "tchau"
+        );
+        if (ruidos.contains(mensagemNorm)) {
+            return;
+        }
+        String limitada = mensagemOriginal.length() > 255
+                ? mensagemOriginal.substring(0, 255).trim()
+                : mensagemOriginal.trim();
+
+        try {
+            conhecimentoIaService.registrarPerguntaPendente(limitada);
+        } catch (Exception ignored) {
+        }
     }
 
     private boolean pareceContraPerguntaDeFiltro(String norm) {
@@ -426,7 +616,7 @@ public class VideiraBotService {
         String semAcento = Normalizer.normalize(texto, Normalizer.Form.NFD)
                 .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
         return semAcento.toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9\\s]", " ")
+                .replaceAll("[^a-z0-9.,\\s]", " ")
                 .replaceAll("\\s+", " ")
                 .trim();
     }
