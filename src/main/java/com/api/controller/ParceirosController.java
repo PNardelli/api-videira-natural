@@ -20,7 +20,7 @@ public class ParceirosController {
 
     // Criar Parceiro
     @PostMapping
-    public ResponseEntity<Parceiros> criar(@RequestBody ParceirosDTO parceirosDTO) {
+    public ResponseEntity<Parceiros> criar(@RequestBody ParceirosDTO parceirosDTO) throws Exception {
         Parceiros salvo = parceiroService.salvarParceiro(parceirosDTO);
         return ResponseEntity.status(HttpStatus.CREATED).body(salvo);
     }
@@ -33,7 +33,7 @@ public class ParceirosController {
 
 
     @PutMapping("/{id}")
-    public ResponseEntity<Parceiros> atualizar(@PathVariable Long id, @RequestBody Parceiros parceirosDTO){
+    public ResponseEntity<Parceiros> atualizar(@PathVariable Long id, @RequestBody Parceiros parceirosDTO) throws Exception {
         Parceiros atualizado = parceiroService.atualizarParceiros(id, parceirosDTO);
         return ResponseEntity.ok(atualizado);
     }

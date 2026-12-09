@@ -20,10 +20,20 @@ public class Parceiros {
     private String nomeParceiro;
     private long percentualDesconto;
 
+    @Column(name = "foto_url", columnDefinition = "TEXT")
+    private String fotoUrl;
+
+    @Column(name = "descricao", length = 1000)
+    private String descricao;
+
+    private String ramo;
+
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "dd/MM/yyyy")
     private LocalDate dataCadastro;
 
     @Column(unique = true)
     private String instagram;
+
+    private String whatsapp;
 
 }

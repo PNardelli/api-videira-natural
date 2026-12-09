@@ -22,6 +22,9 @@ public class ProdutoFornecedor {
     @JoinColumn(name = "produto_id")
     private Produto produto;
 
+    @Column(name = "nome_produto_historico")
+    private String nomeProduto;
+
     @ManyToOne
     @JoinColumn(name = "fornecedor_id")
     private Fornecedor fornecedor;
@@ -42,4 +45,19 @@ public class ProdutoFornecedor {
     private BigDecimal estoqueMinimo;
 
     private Boolean produtoAtivo;
+
+    @Column(name = "em_promocao")
+    private Boolean emPromocao = false;
+
+    @Column(name = "valor_promocional", precision = 14, scale = 2)
+    private BigDecimal valorPromocional;
+
+    @Column(name = "imagem_url")
+    private String imagemUrl;
+
+    private String descricao;
+    private String observacao;
+
+    @Column (name = "destaque_da_semana")
+    private Boolean destaqueSemana = false;
 }

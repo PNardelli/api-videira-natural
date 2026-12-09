@@ -1,6 +1,10 @@
 package com.api.uteis;
 
+import com.api.dto.MovimentacaoDTO;
+import com.api.eNum.TipoMovimentacao;
 import com.api.entity.Endereco;
+import com.api.entity.MovimentacaoEstoque;
+import com.api.entity.ProdutoFornecedor;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -25,16 +29,21 @@ public class Util {
         return endereco;
     };
 
-    public String GeradorCodigo (){
+    public MovimentacaoDTO montarRegistroHistorico(ProdutoFornecedor registro){
+        MovimentacaoDTO movimentacaoEstoque = new MovimentacaoDTO();
 
-        LocalDateTime data = LocalDateTime.now();
+        movimentacaoEstoque.setFornecedorId(registro.getFornecedor().getId());
+        movimentacaoEstoque.setIdVinculo(registro.getId());
+        movimentacaoEstoque.setProdutoId(registro.getProduto().getId());
+        movimentacaoEstoque.setCodigoProdutoFornecedor(registro.getId().toString());
+        movimentacaoEstoque.setNotaFiscal(null);
+        movimentacaoEstoque.setPrecoVenda(registro.getPrecoVenda());
+        movimentacaoEstoque.setDataValidade(registro.getDataValidade());
+        movimentacaoEstoque.setPrecoCompra(registro.getPrecoCompra());
+        movimentacaoEstoque.setUnidadeMedida(registro.getUnidadeMedida());
+        movimentacaoEstoque.setQuantidade(registro.getQuantidade());
 
-        var hora = data.getHour();
-        var min = data.getMinute();
-        var seg = data.getSecond();
-
-        String prefixo = String.valueOf(hora+min+seg);
-        return prefixo;
+        return movimentacaoEstoque;
     }
 
 }

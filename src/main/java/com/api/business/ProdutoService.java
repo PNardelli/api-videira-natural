@@ -1,5 +1,6 @@
 package com.api.business;
 
+import com.api.apiExterno.CloudinaryService;
 import com.api.dto.ProdutoFornecedorDTO;
 import com.api.dto.requests.ProdutoRequest;
 import com.api.entity.Categoria;
@@ -9,9 +10,11 @@ import com.api.repository.CategoriaRepository;
 import com.api.repository.ProdutoFornecedorRepository;
 import com.api.repository.ProdutoRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -31,6 +34,11 @@ public class ProdutoService {
     @Autowired
     private CategoriaRepository categoriaRepository;
 
+    @Autowired
+    private CloudinaryService cloudinaryService;
+
+    @Transactional
+    @CacheEvict(value = "vitrineCache", allEntries = true)
     public Produto salvar(ProdutoRequest req) {
 
         Categoria categoria = categoriaRepository
@@ -49,7 +57,7 @@ public class ProdutoService {
         produto.setDescricao(
                 (req.getDescricao() == null || req.getDescricao().isBlank())
                         ? "DESCRIÇÃO NÃO CADASTRADA"
-                        : req.getDescricao().trim().toUpperCase()
+                        : req.getDescricao().trim()
         );        produto.setCategoria(categoria);
 
         produto.setUnidadeMedida(req.getUnidadeMedida());
@@ -59,10 +67,13 @@ public class ProdutoService {
         produto.setObservacao(
                 (req.getObservacao() == null || req.getObservacao().isBlank())
                         ? "OBSERVAÇÃO NÃO CADASTRADA"
-                        : req.getObservacao().trim().toUpperCase()
+                        : req.getObservacao().trim()
         );
         if (req.getCodigoFornecedorXml() != null){
             produto.setCodigoFornecedorXml(req.getCodigoFornecedorXml().toString());
+        }
+        if (req.getImagemUrl() != null){
+            produto.setImagemUrl(req.getImagemUrl());
         }
 
         return produtoRepository.save(produto);
@@ -99,8 +110,13 @@ public class ProdutoService {
         return produtoRepository.findById(id).orElse(null);
     }
 
+    @Transactional
+    @CacheEvict(value = "vitrineCache", allEntries = true)
     public Produto atualizarProduto(Long id, ProdutoRequest produtoAtualizado) {
         Produto produtoExistente = produtoRepository.findById(id).orElseThrow();
+
+        String imagemAntiga = produtoExistente.getImagemUrl();
+        String novaImagem = produtoAtualizado.getImagemUrl();
 
         if (produtoAtualizado.getCategoriaId() != null){
             Optional<Categoria> categoriaAtualizada = categoriaRepository.findById(produtoAtualizado.getCategoriaId());
@@ -118,6 +134,18 @@ public class ProdutoService {
         produtoExistente.setUnidadeMedida(produtoAtualizado.getUnidadeMedida());
         produtoExistente.setPrecoVenda(produtoAtualizado.getPrecoVenda());
         produtoExistente.setUltimaAtualizacao(LocalDate.now());
+        produtoExistente.setDescricao(produtoAtualizado.getDescricao());
+        produtoExistente.setObservacao(produtoAtualizado.getObservacao());
+
+        //VALIDAR E TROCAR IMG NO SERVIDOR CLOUDINARY
+        if (imagemAntiga != null && !imagemAntiga.isBlank()
+                && novaImagem != null && !novaImagem.isBlank()
+                && !imagemAntiga.trim().equals(novaImagem.trim())) {
+            cloudinaryService.excluirImagemPorUrl(imagemAntiga.trim());
+        }
+        produtoExistente.setImagemUrl(produtoAtualizado.getImagemUrl());
+
+        produtoFornecedorRepository.atualizarPrecoVendaPorProduto(produtoExistente.getId(), produtoAtualizado.getPrecoVenda());
 
         return produtoRepository.save(produtoExistente);
     }
@@ -126,11 +154,14 @@ public class ProdutoService {
         produtoRepository.deleteById(id);
     }
 
+    @CacheEvict(value = "vitrineCache", allEntries = true)
     public Produto ativarInativar(Long id){
         Produto produto =  produtoRepository.findById(id).orElseThrow();
 
         if (produto.isAtivo()){
             produto.setAtivo(false);
+            produtoFornecedorRepository.atualizarProdutoAtivoPorProdutoId(id, false);
+
         }else{
             produto.setAtivo(true);
         };

@@ -67,6 +67,13 @@ public class Venda {
     @Column(name = "coins_geradas")
     private Integer coinsGeradas;
 
+    @OneToOne
+    @JoinColumn(name = "pedido_id", unique = true)
+    private Pedido pedido;
+
+    @Column(name = "codigo_cupom", length = 60)
+    private String codigoCupom;
+
     // Helper method para garantir que a data de atualização mude sempre
     @PreUpdate
     @PrePersist
