@@ -11,6 +11,12 @@ import java.util.*;
 @Service
 public class ConhecimentoIaService {
 
+    private static final Set<String> CHAVES_GENERICAS = Set.of(
+            "cha", "chá", "erva", "ervas", "tempero", "temperos",
+            "sim", "nao", "não", "ok", "oi", "ola", "olá",
+            "fazer", "faz", "tomar", "toma", "usar", "usa", "tem", "temos"
+    );
+
     private final ConhecimentoBotRepository conhecimentoRepository;
 
     public ConhecimentoIaService(ConhecimentoBotRepository conhecimentoRepository) {
@@ -46,7 +52,7 @@ public class ConhecimentoIaService {
             }
         }
 
-        return maiorPontuacao > 0 ? Optional.ofNullable(melhorMatch) : Optional.empty();
+        return maiorPontuacao >= 3 ? Optional.ofNullable(melhorMatch) : Optional.empty();
     }
 
     @Transactional
@@ -135,17 +141,27 @@ public class ConhecimentoIaService {
 
     private int calcularPontuacaoMatch(String perguntaNorm, ConhecimentoBot item) {
         int score = 0;
+        Set<String> tokensPergunta = new HashSet<>(Arrays.asList(perguntaNorm.split("\\s+")));
 
         String exemploNorm = normalizar(item.getPerguntaExemplo());
-        if (!exemploNorm.isBlank() && (perguntaNorm.contains(exemploNorm) || exemploNorm.contains(perguntaNorm))) {
-            score += 5;
+        if (!exemploNorm.isBlank() && exemploNorm.length() >= 4) {
+            if (perguntaNorm.equals(exemploNorm)) {
+                score += 10;
+            } else if (contemExpressaoInteira(perguntaNorm, exemploNorm)) {
+                score += 6;
+            }
         }
 
         if (item.getPalavrasChave() != null && !item.getPalavrasChave().isBlank()) {
             String[] chaves = item.getPalavrasChave().split(",");
             for (String chave : chaves) {
                 String chaveNorm = normalizar(chave);
-                if (chaveNorm.length() >= 2 && perguntaNorm.contains(chaveNorm)) {
+                if (chaveNorm.length() < 2 || CHAVES_GENERICAS.contains(chaveNorm)) {
+                    continue;
+                }
+                if (contemExpressaoInteira(perguntaNorm, chaveNorm)) {
+                    score += chaveNorm.contains(" ") ? 6 : 4;
+                } else if (!chaveNorm.contains(" ") && tokensPergunta.contains(chaveNorm)) {
                     score += 3;
                 }
             }
@@ -154,14 +170,24 @@ public class ConhecimentoIaService {
         return score;
     }
 
+    private boolean contemExpressaoInteira(String textoNorm, String expressaoNorm) {
+        if (textoNorm.isBlank() || expressaoNorm.isBlank()) {
+            return false;
+        }
+        String paddedTexto = " " + textoNorm + " ";
+        String paddedExpressao = " " + expressaoNorm + " ";
+        return paddedTexto.contains(paddedExpressao);
+    }
+
     private String gerarPalavrasChaveSugeridas(String pergunta) {
         Set<String> stopwords = Set.of(
                 "para", "que", "serve", "qual", "quais", "tem", "temos", "voces", "vocês",
-                "como", "onde", "uma", "umas", "uns", "dos", "das", "com", "por", "pra", "o", "a", "os", "as", "de", "do", "da"
+                "como", "onde", "uma", "umas", "uns", "dos", "das", "com", "por", "pra",
+                "o", "a", "os", "as", "de", "do", "da", "em", "no", "na", "e"
         );
         return Arrays.stream(normalizar(pergunta).split("\\s+"))
                 .map(String::trim)
-                .filter(p -> p.length() > 2 && !stopwords.contains(p))
+                .filter(p -> p.length() > 2 && !stopwords.contains(p) && !CHAVES_GENERICAS.contains(p))
                 .distinct()
                 .limit(6)
                 .reduce((a, b) -> a + ", " + b)
