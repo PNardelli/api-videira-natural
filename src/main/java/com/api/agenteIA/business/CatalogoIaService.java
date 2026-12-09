@@ -32,8 +32,14 @@ public class CatalogoIaService {
         List<ProdutoBotDTO> disponiveis = produtoRepository.findAll().stream()
                 .filter(Objects::nonNull)
                 .filter(Produto::isAtivo)
-                .map(produto -> converterParaDto(produto, novoCache))
-                .filter(dto -> dto.estoque() == null || dto.estoque() > 0)
+                .map(produto -> {
+                    try {
+                        return converterParaDto(produto, novoCache);
+                    } catch (Exception e) {
+                        return null;
+                    }
+                })
+                .filter(Objects::nonNull)
                 .toList();
 
         descricoesPorId.clear();
