@@ -71,15 +71,6 @@ public class CatalogoIaService {
     private ProdutoBotDTO converterParaDto(Produto produto, Map<Long, String> cacheDestino) {
         List<ProdutoFornecedor> lotesAtivos = listarLotesAtivos(produto);
 
-        BigDecimal somaEstoque = lotesAtivos.stream()
-                .map(ProdutoFornecedor::getQuantidade)
-                .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        int estoqueInt = somaEstoque.compareTo(BigDecimal.ZERO) > 0
-                ? somaEstoque.intValue()
-                : 0;
-
         ProdutoFornecedor lotePromocao = buscarLotePromocao(lotesAtivos);
         ProdutoFornecedor loteReferencia = escolherLoteReferencia(produto, lotesAtivos, lotePromocao);
 
@@ -96,6 +87,22 @@ public class CatalogoIaService {
                 : (produto.getUnidadeMedida() != null ? produto.getUnidadeMedida().name().toUpperCase() : "G");
 
         boolean vendaPorPeso = !("UN".equals(unidadeStr) || "UNIDADE".equals(unidadeStr) || "PÇ".equals(unidadeStr));
+
+        BigDecimal somaEstoque = lotesAtivos.stream()
+                .map(ProdutoFornecedor::getQuantidade)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        int estoqueInt = 0;
+        if (somaEstoque.compareTo(BigDecimal.ZERO) > 0) {
+            if ("KG".equals(unidadeStr)) {
+                estoqueInt = somaEstoque.multiply(BigDecimal.valueOf(1000)).intValue();
+            } else if ("G".equals(unidadeStr) || "GRAMA".equals(unidadeStr) || "GRAMAS".equals(unidadeStr)) {
+                estoqueInt = somaEstoque.intValue();
+            } else {
+                estoqueInt = Math.max(1, somaEstoque.intValue());
+            }
+        }
 
         String categoriaNome = produto.getCategoria() != null && produto.getCategoria().getNome() != null
                 ? produto.getCategoria().getNome()
