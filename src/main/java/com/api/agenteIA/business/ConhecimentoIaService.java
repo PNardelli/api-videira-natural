@@ -12,9 +12,8 @@ import java.util.*;
 public class ConhecimentoIaService {
 
     private static final Set<String> CHAVES_GENERICAS = Set.of(
-            "cha", "chá", "erva", "ervas", "tempero", "temperos",
             "sim", "nao", "não", "ok", "oi", "ola", "olá",
-            "fazer", "faz", "tomar", "toma", "usar", "usa", "tem", "temos"
+            "fazer", "faz", "tomar", "toma", "usar", "usa", "tem", "temos", "algo"
     );
 
     private final ConhecimentoBotRepository conhecimentoRepository;
@@ -46,7 +45,11 @@ public class ConhecimentoIaService {
 
         for (ConhecimentoBot item : aprovados) {
             int score = calcularPontuacaoMatch(perguntaNorm, item);
-            if (score > maiorPontuacao) {
+            boolean melhorTemProdutos = temProdutosVinculados(melhorMatch);
+            boolean atualTemProdutos = temProdutosVinculados(item);
+
+            if (score > maiorPontuacao
+                    || (score > 0 && score == maiorPontuacao && atualTemProdutos && !melhorTemProdutos)) {
                 maiorPontuacao = score;
                 melhorMatch = item;
             }
@@ -105,7 +108,10 @@ public class ConhecimentoIaService {
 
         if (perguntaExemplo != null && !perguntaExemplo.isBlank()) {
             entidade.setPerguntaExemplo(perguntaExemplo.trim());
+        } else if (entidade.getPerguntaExemplo() == null || entidade.getPerguntaExemplo().isBlank()) {
+            entidade.setPerguntaExemplo(palavrasChave != null ? palavrasChave.trim() : "");
         }
+
         if (palavrasChave != null) {
             entidade.setPalavrasChave(palavrasChave.trim());
         }
@@ -139,31 +145,28 @@ public class ConhecimentoIaService {
                 .toList();
     }
 
-    private int calcularPontuacaoMatch(String perguntaNorm, ConhecimentoBot item) {
-        int score = 0;
-        Set<String> tokensPergunta = new HashSet<>(Arrays.asList(perguntaNorm.split("\\s+")));
+    private boolean temProdutosVinculados(ConhecimentoBot item) {
+        return item != null && item.getProdutoIds() != null && !item.getProdutoIds().isBlank();
+    }
 
-        String exemploNorm = normalizar(item.getPerguntaExemplo());
-        if (!exemploNorm.isBlank() && exemploNorm.length() >= 4) {
-            if (perguntaNorm.equals(exemploNorm)) {
-                score += 10;
-            } else if (contemExpressaoInteira(perguntaNorm, exemploNorm)) {
-                score += 6;
-            }
+    private int calcularPontuacaoMatch(String perguntaNorm, ConhecimentoBot item) {
+        if (item == null || item.getPalavrasChave() == null || item.getPalavrasChave().isBlank()) {
+            return 0;
         }
 
-        if (item.getPalavrasChave() != null && !item.getPalavrasChave().isBlank()) {
-            String[] chaves = item.getPalavrasChave().split(",");
-            for (String chave : chaves) {
-                String chaveNorm = normalizar(chave);
-                if (chaveNorm.length() < 2 || CHAVES_GENERICAS.contains(chaveNorm)) {
-                    continue;
-                }
-                if (contemExpressaoInteira(perguntaNorm, chaveNorm)) {
-                    score += chaveNorm.contains(" ") ? 6 : 4;
-                } else if (!chaveNorm.contains(" ") && tokensPergunta.contains(chaveNorm)) {
-                    score += 3;
-                }
+        int score = 0;
+        Set<String> tokensPergunta = new HashSet<>(Arrays.asList(perguntaNorm.split("\\s+")));
+        String[] chaves = item.getPalavrasChave().split(",");
+
+        for (String chave : chaves) {
+            String chaveNorm = normalizar(chave);
+            if (chaveNorm.length() < 2 || CHAVES_GENERICAS.contains(chaveNorm)) {
+                continue;
+            }
+            if (contemExpressaoInteira(perguntaNorm, chaveNorm)) {
+                score += chaveNorm.contains(" ") ? 6 : 4;
+            } else if (!chaveNorm.contains(" ") && tokensPergunta.contains(chaveNorm)) {
+                score += 4;
             }
         }
 
@@ -174,9 +177,7 @@ public class ConhecimentoIaService {
         if (textoNorm.isBlank() || expressaoNorm.isBlank()) {
             return false;
         }
-        String paddedTexto = " " + textoNorm + " ";
-        String paddedExpressao = " " + expressaoNorm + " ";
-        return paddedTexto.contains(paddedExpressao);
+        return (" " + textoNorm + " ").contains(" " + expressaoNorm + " ");
     }
 
     private String gerarPalavrasChaveSugeridas(String pergunta) {
