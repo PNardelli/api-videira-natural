@@ -17,6 +17,18 @@ public class VideiraBotService {
     private static final String MENSAGEM_FALLBACK =
             "Desculpa por isso, eu não entendi, sou uma IA aprendendo, pode ser mais específico?";
 
+    private static final Set<String> STOPWORDS = Set.of(
+            "para", "que", "serve", "qual", "quais", "tem", "temos", "voces", "vocês",
+            "como", "onde", "uma", "umas", "uns", "dos", "das", "com", "por", "pra",
+            "de", "do", "da", "em", "no", "na", "os", "as", "e",
+            "eu", "quero", "saber", "bom", "boa", "posso", "pode", "tomar", "toma",
+            "usar", "usa", "preparar", "prepara", "fazer", "faz", "cha", "chá",
+            "natural", "naturais", "produto", "produtos", "algum", "alguma",
+            "outro", "outra", "outros", "outras", "mais", "indicar", "indica",
+            "ajuda", "ajudar", "mostrar", "mostra", "dele", "dela", "deles", "delas",
+            "tenha", "ter", "sobre", "voce", "você", "me", "diga", "fale", "algo", "preciso"
+    );
+
     private final CatalogoIaService catalogoIaService;
     private final ConhecimentoIaService conhecimentoIaService;
 
@@ -42,25 +54,30 @@ public class VideiraBotService {
 
         if (mensagemOriginal.isBlank()) {
             return new BotConversaResponse(
-                    "Como posso ajudar hoje? Pergunta sobre chás, ervas, temperos, benefícios ou o que é bom para o dia a dia.",
+                    "Como posso ajudar você hoje? Pergunte por um produto, chá, tempero ou objetivo.",
                     List.of()
             );
         }
 
-        String mensagem = resolverContextoMensagem(sessaoId, mensagemOriginal);
+        String mensagem = resolverContexto(sessaoId, mensagemOriginal);
         String mensagemNorm = normalizar(mensagem);
-
-        boolean pediuOutro = mensagemNorm.contains("outro")
-                || mensagemNorm.contains("outra")
-                || mensagemNorm.contains("mais algum")
-                || mensagemNorm.contains("mais alguma")
-                || mensagemNorm.contains("tem mais")
-                || mensagemNorm.contains("alguma outra opcao")
-                || mensagemNorm.contains("outra opcao");
+        boolean pediuOutro = pediuMaisOpcoes(mensagemNorm);
 
         List<ProdutoBotDTO> catalogo = catalogoIaService.listarProdutosDisponiveis();
+        Set<Long> jaMostrados = produtosJaMostradosPorSessao.getOrDefault(sessaoId, Set.of());
 
-        // 1. Verifica conhecimento já aprovado/treinado pelo dono
+        // 1. Nome específico de produto -> vai direto para a info cadastrada no produto + cards
+        List<ProdutoBotDTO> porNome = buscarPorNomeProduto(mensagem, catalogo, 6).stream()
+                .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
+                .toList();
+
+        if (!porNome.isEmpty()) {
+            registrarMostrados(sessaoId, porNome);
+            ultimoAssuntoPorSessao.put(sessaoId, porNome.get(0).nome());
+            return montarRespostaDiretaProduto(porNome);
+        }
+
+        // 2. Mapeamento Palavras-chave -> Produtos cadastrados na tela
         Optional<ConhecimentoBot> aprovadoOpt = conhecimentoIaService.buscarConhecimentoAprovado(mensagem);
         if (aprovadoOpt.isEmpty() && !mensagem.equals(mensagemOriginal)) {
             aprovadoOpt = conhecimentoIaService.buscarConhecimentoAprovado(mensagemOriginal);
@@ -74,182 +91,145 @@ public class VideiraBotService {
                     .filter(p -> p.id() != null)
                     .collect(Collectors.toMap(ProdutoBotDTO::id, p -> p, (a, b) -> a));
 
-            List<ProdutoBotDTO> produtosVinculados = idsVinculados.stream()
+            List<ProdutoBotDTO> vinculados = idsVinculados.stream()
                     .filter(Objects::nonNull)
                     .map(porId::get)
                     .filter(Objects::nonNull)
+                    .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
+                    .distinct()
+                    .limit(6)
+                    .toList();
+
+            String respostaManual = conhecimento.getRespostaOficial() != null
+                    ? conhecimento.getRespostaOficial().trim()
+                    : "";
+
+            // Se o dono escreveu uma resposta própria, respeita ela e anexa os cards vinculados
+            if (!respostaManual.isBlank()) {
+                registrarMostrados(sessaoId, vinculados);
+                if (!vinculados.isEmpty()) {
+                    ultimoAssuntoPorSessao.put(sessaoId, vinculados.get(0).nome());
+                }
+                return new BotConversaResponse(respostaManual, vinculados);
+            }
+
+            // Se deixou a resposta em branco, usa automaticamente os produtos vinculados
+            if (vinculados.size() == 1) {
+                registrarMostrados(sessaoId, vinculados);
+                ultimoAssuntoPorSessao.put(sessaoId, vinculados.get(0).nome());
+                return montarRespostaDiretaProduto(vinculados);
+            }
+
+            if (vinculados.size() >= 2) {
+                List<String> nomesOpcoes = vinculados.stream()
+                        .map(p -> resumirNomeProduto(p.nome()))
+                        .filter(s -> !s.isBlank())
+                        .distinct()
+                        .toList();
+
+                String listaTexto = nomesOpcoes.size() >= 2
+                        ? String.join(", ", nomesOpcoes.subList(0, nomesOpcoes.size() - 1)) + " e " + nomesOpcoes.get(nomesOpcoes.size() - 1)
+                        : String.join(", ", nomesOpcoes);
+
+                return new BotConversaResponse(
+                        "Para isso temos estas opções: " + listaTexto + ". Qual deles você quer saber sobre?",
+                        List.of()
+                );
+            }
+        }
+
+        // 3. Busca automática na descrição/categoria do próprio produto (sem precisar cadastrar nada)
+        List<ProdutoBotDTO> porDescricao = buscarPorDescricaoOuCategoria(mensagem, catalogo, 6).stream()
+                .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
+                .toList();
+
+        if (!porDescricao.isEmpty()) {
+            if (porDescricao.size() == 1) {
+                registrarMostrados(sessaoId, porDescricao);
+                ultimoAssuntoPorSessao.put(sessaoId, porDescricao.get(0).nome());
+                return montarRespostaDiretaProduto(porDescricao);
+            }
+
+            List<String> nomesOpcoes = porDescricao.stream()
+                    .map(p -> resumirNomeProduto(p.nome()))
+                    .filter(s -> !s.isBlank())
                     .distinct()
                     .limit(4)
                     .toList();
 
-            if (pediuOutro) {
-                Set<Long> jaMostrados = produtosJaMostradosPorSessao.getOrDefault(sessaoId, Set.of());
-                produtosVinculados = produtosVinculados.stream()
-                        .filter(p -> p.id() == null || !jaMostrados.contains(p.id()))
-                        .toList();
+            if (nomesOpcoes.size() >= 2) {
+                String listaTexto = String.join(", ", nomesOpcoes.subList(0, nomesOpcoes.size() - 1))
+                        + " e " + nomesOpcoes.get(nomesOpcoes.size() - 1);
+                return new BotConversaResponse(
+                        "Encontrei estas opções relacionadas: " + listaTexto + ". Qual deles você quer saber sobre?",
+                        List.of()
+                );
             }
 
-            registrarProdutosMostrados(sessaoId, produtosVinculados);
-
-            if (!produtosVinculados.isEmpty()) {
-                ultimoAssuntoPorSessao.put(sessaoId, produtosVinculados.get(0).nome());
-            } else if (conhecimento.getPerguntaExemplo() != null && !conhecimento.getPerguntaExemplo().isBlank()) {
-                ultimoAssuntoPorSessao.put(sessaoId, conhecimento.getPerguntaExemplo());
-            }
-
-            String textoResposta = (conhecimento.getRespostaOficial() != null && !conhecimento.getRespostaOficial().isBlank())
-                    ? conhecimento.getRespostaOficial().trim()
-                    : "Encontrei estas opções relacionadas para ti:";
-
-            return new BotConversaResponse(textoResposta, produtosVinculados);
-        }
-
-        // 2. Busca direta no catálogo de produtos disponíveis (somente quando há correspondência real)
-        Set<Long> jaMostrados = produtosJaMostradosPorSessao.getOrDefault(sessaoId, Set.of());
-        List<ProdutoBotDTO> encontrados = buscarProdutosRelevantes(mensagem, catalogo, 6).stream()
-                .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
-                .toList();
-
-        if (!encontrados.isEmpty()) {
-            registrarProdutosMostrados(sessaoId, encontrados);
-            ultimoAssuntoPorSessao.put(sessaoId, encontrados.get(0).nome());
-
-            boolean pediuUsoOuBeneficio = ehPerguntaPopularDeUsoOuBeneficio(mensagemNorm);
-
-            if (pediuUsoOuBeneficio) {
-                ProdutoBotDTO principal = encontrados.get(0);
-                String desc = catalogoIaService.obterDescricaoProduto(principal.id());
-                if (desc != null && !desc.isBlank()) {
-                    return new BotConversaResponse(
-                            "Sobre **" + principal.nome() + "**: " + desc,
-                            encontrados.stream().limit(4).toList()
-                    );
-                }
-            }
-
-            return new BotConversaResponse(
-                    "Encontrei estas opções disponíveis no catálogo. Toca em \"+ Adicionar\" para incluir no teu carrinho:",
-                    encontrados
-            );
+            registrarMostrados(sessaoId, porDescricao);
+            return montarRespostaDiretaProduto(porDescricao);
         }
 
         if (pediuOutro) {
             return new BotConversaResponse(
-                    "No momento não encontrei outras opções diferentes para esse assunto no catálogo. Queres perguntar sobre outro tema ou produto?",
+                    "No momento não encontrei outras opções diferentes para esse assunto. Quer perguntar por outro produto?",
                     List.of()
             );
-        }
-
-        // 3. Não soube responder -> registra pendência (se não for ruído curto) e retorna fallback
-        if (deveRegistrarPendencia(mensagemNorm)) {
-            conhecimentoIaService.registrarPerguntaPendente(mensagem);
         }
 
         return new BotConversaResponse(MENSAGEM_FALLBACK, List.of());
     }
 
-    // METODOS PRIVADOS
-    private boolean deveRegistrarPendencia(String norm) {
-        if (norm.isBlank() || norm.length() < 3) {
-            return false;
-        }
-        Set<String> ruidos = Set.of(
-                "oi", "ola", "oii", "oiii", "ok", "okay", "blz", "beleza",
-                "valeu", "obrigado", "obrigada", "vlw", "sim", "nao", "não", "teste"
-        );
-        return !ruidos.contains(norm);
+    private BotConversaResponse montarRespostaDiretaProduto(List<ProdutoBotDTO> produtos) {
+        ProdutoBotDTO principal = produtos.get(0);
+        String desc = catalogoIaService.obterDescricaoProduto(principal.id());
+        String texto = (desc != null && !desc.isBlank())
+                ? "**" + principal.nome() + "**: " + desc
+                : "Aqui está **" + principal.nome() + "**. Toque em \"+ Adicionar\" para incluir no carrinho:";
+        return new BotConversaResponse(texto, produtos);
     }
 
-    private boolean ehPerguntaPopularDeUsoOuBeneficio(String norm) {
-        return norm.contains("para que serve")
-                || norm.contains("serve para")
-                || norm.contains("beneficio")
-                || norm.contains("como usar")
-                || norm.contains("como toma")
-                || norm.contains("como tomar")
-                || norm.contains("como prepara")
-                || norm.contains("como preparar")
-                || norm.contains("o que e bom para")
-                || norm.contains("oque e bom para")
-                || norm.contains("bom para")
-                || norm.contains("o que eu posso tomar")
-                || norm.contains("o que posso tomar")
-                || norm.contains("oque eu posso tomar")
-                || norm.contains("oque posso tomar")
-                || norm.contains("posso tomar para")
-                || norm.contains("tomar para")
-                || norm.contains("eu quero saber")
-                || norm.contains("quero saber");
+    private String resumirNomeProduto(String nome) {
+        if (nome == null || nome.isBlank()) return "";
+        String[] partes = nome.trim().split("\\s+");
+        if (partes.length >= 2 && (partes[0].equalsIgnoreCase("WHEY") || partes[0].equalsIgnoreCase("MACA") || partes[0].equalsIgnoreCase("CHA") || partes[0].equalsIgnoreCase("CHÁ"))) {
+            return partes[0] + " " + partes[1];
+        }
+        return partes[0];
     }
 
-    private String resolverContextoMensagem(String sessaoId, String mensagem) {
-        String norm = normalizar(mensagem);
-        boolean pareceContinuacao = norm.startsWith("e ")
-                || norm.equals("para que serve")
-                || norm.equals("e para que serve")
-                || norm.startsWith("como usa")
-                || norm.startsWith("como toma")
-                || norm.startsWith("como tomar")
-                || norm.startsWith("qual o valor")
-                || norm.startsWith("quanto custa")
-                || norm.contains("outro")
-                || norm.contains("outra")
-                || norm.contains("mais algum")
-                || norm.contains("mais alguma")
-                || norm.contains("tem mais")
-                || norm.contains("indica");
+    private List<ProdutoBotDTO> buscarPorNomeProduto(String consulta, List<ProdutoBotDTO> catalogo, int limite) {
+        List<String> termos = extrairTermos(consulta);
+        if (termos.isEmpty() || catalogo.isEmpty()) return List.of();
 
-        String ultimoAssunto = ultimoAssuntoPorSessao.get(sessaoId);
-        if (pareceContinuacao && ultimoAssunto != null && !ultimoAssunto.isBlank()) {
-            return ultimoAssunto + " " + mensagem;
-        }
-        return mensagem;
-    }
-
-    private void registrarProdutosMostrados(String sessaoId, List<ProdutoBotDTO> produtos) {
-        if (produtos == null || produtos.isEmpty()) return;
-        Set<Long> set = produtosJaMostradosPorSessao.computeIfAbsent(sessaoId, k -> ConcurrentHashMap.newKeySet());
-        for (ProdutoBotDTO p : produtos) {
-            if (p.id() != null) {
-                set.add(p.id());
-            }
-        }
-    }
-
-    private List<ProdutoBotDTO> buscarProdutosRelevantes(String consulta, List<ProdutoBotDTO> catalogo, int limite) {
-        String consultaNorm = normalizar(consulta);
-        if (consultaNorm.isBlank() || catalogo.isEmpty()) {
-            return List.of();
-        }
-
-        Set<String> stopwords = Set.of(
-                "para", "que", "serve", "qual", "quais", "tem", "temos", "voces", "vocês",
-                "como", "onde", "uma", "umas", "uns", "dos", "das", "com", "por", "pra",
-                "de", "do", "da", "em", "no", "na", "os", "as", "e",
-                "eu", "quero", "saber", "bom", "boa", "posso", "pode", "tomar", "toma",
-                "usar", "usa", "preparar", "prepara", "cha", "chá", "natural", "naturais",
-                "produto", "produtos", "algum", "alguma", "outro", "outra", "outros", "outras",
-                "mais", "indicar", "indica", "ajuda", "ajudar", "mostrar", "mostra"
-        );
-
-        List<String> termos = Arrays.stream(consultaNorm.split("\\s+"))
-                .map(String::trim)
-                .filter(t -> t.length() >= 2 && !stopwords.contains(t))
-                .distinct()
+        return catalogo.stream()
+                .map(p -> {
+                    String nomeNorm = normalizar(p.nome());
+                    int pontos = 0;
+                    for (String termo : termos) {
+                        if (nomeNorm.equals(termo)) {
+                            pontos += 10;
+                        } else if (nomeNorm.contains(termo)) {
+                            pontos += termo.length() >= 4 ? 6 : 2;
+                        }
+                    }
+                    return Map.entry(p, pontos);
+                })
+                .filter(e -> e.getValue() > 0)
+                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                .limit(limite)
+                .map(Map.Entry::getKey)
                 .toList();
+    }
 
-        if (termos.isEmpty()) {
-            return List.of();
-        }
+    private List<ProdutoBotDTO> buscarPorDescricaoOuCategoria(String consulta, List<ProdutoBotDTO> catalogo, int limite) {
+        List<String> termos = extrairTermos(consulta);
+        if (termos.isEmpty() || catalogo.isEmpty()) return List.of();
 
         return catalogo.stream()
                 .map(p -> {
                     String desc = catalogoIaService.obterDescricaoProduto(p.id());
-                    String alvo = normalizar(
-                            Objects.toString(p.nome(), "") + " " +
-                                    Objects.toString(p.categoriaNome(), "") + " " +
-                                    Objects.toString(desc, "")
-                    );
+                    String alvo = normalizar(Objects.toString(p.categoriaNome(), "") + " " + Objects.toString(desc, ""));
                     int pontos = 0;
                     for (String termo : termos) {
                         if (alvo.contains(termo)) {
@@ -258,11 +238,59 @@ public class VideiraBotService {
                     }
                     return Map.entry(p, pontos);
                 })
-                .filter(entry -> entry.getValue() > 0)
+                .filter(e -> e.getValue() > 0)
                 .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
                 .limit(limite)
                 .map(Map.Entry::getKey)
-                .collect(Collectors.toList());
+                .toList();
+    }
+
+    private List<String> extrairTermos(String texto) {
+        String norm = normalizar(texto);
+        if (norm.isBlank()) return List.of();
+        return Arrays.stream(norm.split("\\s+"))
+                .map(String::trim)
+                .filter(t -> t.length() >= 2 && !STOPWORDS.contains(t))
+                .distinct()
+                .toList();
+    }
+
+    private boolean pediuMaisOpcoes(String norm) {
+        return norm.contains("outro")
+                || norm.contains("outra")
+                || norm.contains("mais algum")
+                || norm.contains("mais alguma")
+                || norm.contains("tem mais")
+                || norm.contains("outra opcao");
+    }
+
+    private String resolverContexto(String sessaoId, String mensagem) {
+        String norm = normalizar(mensagem);
+        boolean pareceContinuacao = norm.startsWith("e ")
+                || norm.equals("para que serve")
+                || norm.equals("e para que serve")
+                || norm.startsWith("como usa")
+                || norm.startsWith("como toma")
+                || norm.startsWith("como tomar")
+                || norm.startsWith("como faz")
+                || norm.startsWith("como fazer")
+                || norm.startsWith("qual o valor")
+                || norm.startsWith("quanto custa")
+                || pediuMaisOpcoes(norm);
+
+        String ultimoAssunto = ultimoAssuntoPorSessao.get(sessaoId);
+        if (pareceContinuacao && ultimoAssunto != null && !ultimoAssunto.isBlank()) {
+            return ultimoAssunto + " " + mensagem;
+        }
+        return mensagem;
+    }
+
+    private void registrarMostrados(String sessaoId, List<ProdutoBotDTO> produtos) {
+        if (produtos == null || produtos.isEmpty()) return;
+        Set<Long> set = produtosJaMostradosPorSessao.computeIfAbsent(sessaoId, k -> ConcurrentHashMap.newKeySet());
+        for (ProdutoBotDTO p : produtos) {
+            if (p.id() != null) set.add(p.id());
+        }
     }
 
     private String normalizar(String texto) {
