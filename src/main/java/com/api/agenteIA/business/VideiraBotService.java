@@ -322,7 +322,7 @@ public class VideiraBotService {
 
             texto = intro
                     + avisoFechado
-                    + ", mas **você pode fazer seus pedidos normalmente por aqui ou pelo app a qualquer hora**! "
+                    + ", mas **você pode fazer seus pedidos normalmente por aqui a qualquer hora**! "
                     + "A **retirada na loja ou entrega** acontece no **próximo dia útil**."
                     + blocoHorarios
                     + "\n\nComo posso te ajudar hoje?";

@@ -1,24 +1,12 @@
 package com.api.agenteIA.business;
 
-import com.api.agenteIA.dto.BotConversaRequest;
-import com.api.agenteIA.dto.BotConversaResponse;
-import com.api.agenteIA.dto.ItemCarrinhoBotDTO;
-import com.api.agenteIA.dto.ProdutoBotDTO;
 import com.api.agenteIA.entity.ConhecimentoBot;
 import com.api.agenteIA.repository.ConhecimentoBotRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
-import java.time.DayOfWeek;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.ZoneId;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 @Service
 public class ConhecimentoIaService {
