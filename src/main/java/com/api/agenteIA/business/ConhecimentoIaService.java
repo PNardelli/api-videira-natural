@@ -1,12 +1,24 @@
 package com.api.agenteIA.business;
 
+import com.api.agenteIA.dto.BotConversaRequest;
+import com.api.agenteIA.dto.BotConversaResponse;
+import com.api.agenteIA.dto.ItemCarrinhoBotDTO;
+import com.api.agenteIA.dto.ProdutoBotDTO;
 import com.api.agenteIA.entity.ConhecimentoBot;
 import com.api.agenteIA.repository.ConhecimentoBotRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
+import java.time.DayOfWeek;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 public class ConhecimentoIaService {
@@ -60,6 +72,11 @@ public class ConhecimentoIaService {
 
     @Transactional
     public void registrarPerguntaPendente(String pergunta) {
+        registrarPerguntaPendente(pergunta, null, null);
+    }
+
+    @Transactional
+    public void registrarPerguntaPendente(String pergunta, String respostaSugerida, String produtoIds) {
         String limpa = pergunta != null ? pergunta.trim() : "";
         if (limpa.isBlank()) {
             return;
@@ -73,6 +90,14 @@ public class ConhecimentoIaService {
             pendente.setVezesPerguntada(
                     (pendente.getVezesPerguntada() != null ? pendente.getVezesPerguntada() : 0) + 1
             );
+            if ((pendente.getRespostaOficial() == null || pendente.getRespostaOficial().isBlank())
+                    && respostaSugerida != null && !respostaSugerida.isBlank()) {
+                pendente.setRespostaOficial(respostaSugerida.trim());
+            }
+            if ((pendente.getProdutoIds() == null || pendente.getProdutoIds().isBlank())
+                    && produtoIds != null && !produtoIds.isBlank()) {
+                pendente.setProdutoIds(produtoIds.trim());
+            }
             conhecimentoRepository.save(pendente);
             return;
         }
@@ -80,6 +105,12 @@ public class ConhecimentoIaService {
         ConhecimentoBot novaPendencia = new ConhecimentoBot();
         novaPendencia.setPerguntaExemplo(limpa);
         novaPendencia.setPalavrasChave(gerarPalavrasChaveSugeridas(limpa));
+        if (respostaSugerida != null && !respostaSugerida.isBlank()) {
+            novaPendencia.setRespostaOficial(respostaSugerida.trim());
+        }
+        if (produtoIds != null && !produtoIds.isBlank()) {
+            novaPendencia.setProdutoIds(produtoIds.trim());
+        }
         novaPendencia.setStatus("PENDENTE");
         novaPendencia.setVezesPerguntada(1);
         conhecimentoRepository.save(novaPendencia);
@@ -155,7 +186,9 @@ public class ConhecimentoIaService {
         }
 
         int score = 0;
-        Set<String> tokensPergunta = new HashSet<>(Arrays.asList(perguntaNorm.split("\\s+")));
+        Set<String> tokensPergunta = expandirTokensPluralSingular(
+                new HashSet<>(Arrays.asList(perguntaNorm.split("\\s+")))
+        );
         String[] chaves = item.getPalavrasChave().split(",");
 
         for (String chave : chaves) {
@@ -171,6 +204,16 @@ public class ConhecimentoIaService {
         }
 
         return score;
+    }
+
+    private Set<String> expandirTokensPluralSingular(Set<String> tokens) {
+        Set<String> expandidos = new HashSet<>(tokens);
+        for (String t : tokens) {
+            if (t.length() > 3 && t.endsWith("s")) {
+                expandidos.add(t.substring(0, t.length() - 1));
+            }
+        }
+        return expandidos;
     }
 
     private boolean contemExpressaoInteira(String textoNorm, String expressaoNorm) {
@@ -203,5 +246,12 @@ public class ConhecimentoIaService {
                 .replaceAll("[^a-z0-9\\s]", " ")
                 .replaceAll("\\s+", " ")
                 .trim();
+    }
+
+    @Transactional
+    public void excluirConhecimento(Long id) {
+        if (id != null && conhecimentoRepository.existsById(id)) {
+            conhecimentoRepository.deleteById(id);
+        }
     }
 }

@@ -52,4 +52,10 @@ public class VideiraBotController {
         );
         return ResponseEntity.ok(salvo);
     }
+
+    @DeleteMapping("/conhecimentos/{id}")
+    public ResponseEntity<Void> excluirConhecimento(@PathVariable Long id) {
+        conhecimentoIaService.excluirConhecimento(id);
+        return ResponseEntity.noContent().build();
+    }
 }
