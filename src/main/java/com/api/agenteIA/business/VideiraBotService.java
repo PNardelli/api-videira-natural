@@ -119,7 +119,7 @@ public class VideiraBotService {
     @PersistenceContext
     private EntityManager entityManager;
 
-    @Value("${videira.whatsapp.numero:5581999999999}")
+    @Value("${videira.whatsapp.numero:558192067373}")
     private String whatsappNumeroLoja;
 
     private final CatalogoIaService catalogoIaService;
