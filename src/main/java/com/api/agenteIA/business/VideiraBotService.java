@@ -38,6 +38,16 @@ public class VideiraBotService {
             "bom dia", "boa tarde", "boa noite"
     );
 
+    private static final Set<String> AGRADECIMENTOS_BASICOS = Set.of(
+            "obrigado", "obrigada", "obg", "obgd", "obgda",
+            "muito obrigado", "muito obrigada",
+            "valeu", "vlw", "muito valeu",
+            "agradeco", "agradecido", "agradecida",
+            "gratidao", "grato", "grata",
+            "brigadao", "brigado", "brigada",
+            "show", "show de bola", "top", "perfeito", "maravilha", "tmj"
+    );
+
     private static final Pattern PADRAO_ITEM_PEDIDO = Pattern.compile(
             "(?:^|\\b)(\\d+(?:[.,]\\d+)?)\\s*(kg|kilos?|quilos?|g|gr|gramas?|un|unid(?:ade|ades)?|potes?|pacotes?|caixas?|pct)?\\s*(?:de\\s+|do\\s+|da\\s+|dos\\s+|das\\s+)?([a-z0-9\\s]{2,50})$",
             Pattern.CASE_INSENSITIVE
@@ -115,6 +125,12 @@ public class VideiraBotService {
         Optional<BotConversaResponse> respostaSaudacaoOuHorario = tentarResponderSaudacaoOuHorario(mensagemNorm);
         if (respostaSaudacaoOuHorario.isPresent()) {
             return respostaSaudacaoOuHorario.get();
+        }
+
+        // 0.0. AGRADECIMENTOS
+        Optional<BotConversaResponse> respostaAgradecimento = tentarResponderAgradecimento(mensagemNorm);
+        if (respostaAgradecimento.isPresent()) {
+            return respostaAgradecimento.get();
         }
 
         boolean pediuOutro = pediuMaisOpcoes(mensagemNorm);
@@ -273,6 +289,27 @@ public class VideiraBotService {
 
         registrarPendenteSeRelevante(mensagemOriginal, mensagemNorm);
         return new BotConversaResponse(MENSAGEM_FALLBACK, List.of());
+    }
+
+    // =========================================================================
+    // AGRADECIMENTOS
+    // =========================================================================
+    private Optional<BotConversaResponse> tentarResponderAgradecimento(String mensagemNorm) {
+        if (mensagemNorm.isBlank() || mensagemNorm.length() > 60) {
+            return Optional.empty();
+        }
+
+        boolean ehAgradecimento = AGRADECIMENTOS_BASICOS.contains(mensagemNorm)
+                || mensagemNorm.matches("^(muito\\s+)?(obrigad[oa]|valeu|vlw|agradec[oa]|grat[oa]|brigad[oa]|brigadao)(\\s+(videirinha|bot|pela ajuda|pelo atendimento|mesmo|demais|viu))?$");
+
+        if (!ehAgradecimento) {
+            return Optional.empty();
+        }
+
+        String texto = "Por nada! Fico muito feliz em ajudar 😊💚\n\n"
+                + "Se precisar de mais algum produto, tirar dúvidas ou finalizar seu pedido na **Videira Natural**, é só me chamar!";
+
+        return Optional.of(new BotConversaResponse(texto, List.of()));
     }
 
     // =========================================================================
