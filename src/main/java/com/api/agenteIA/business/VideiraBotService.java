@@ -5,6 +5,11 @@ import com.api.agenteIA.dto.BotConversaResponse;
 import com.api.agenteIA.dto.ItemCarrinhoBotDTO;
 import com.api.agenteIA.dto.ProdutoBotDTO;
 import com.api.agenteIA.entity.ConhecimentoBot;
+import com.api.entity.HorarioLoja;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Service;
 
 import java.text.Normalizer;
@@ -12,8 +17,9 @@ import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
-        import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -25,6 +31,7 @@ public class VideiraBotService {
             "Desculpa por isso, eu não entendi, sou uma IA aprendendo, pode ser mais específico?";
 
     private static final ZoneId FUSO_LOJA = ZoneId.of("America/Recife");
+    private static final DateTimeFormatter FORMATO_HORA = DateTimeFormatter.ofPattern("HH:mm");
 
     private static final Set<String> SAUDACOES_BASICAS = Set.of(
             "oi", "ola", "oie", "opa",
@@ -68,18 +75,24 @@ public class VideiraBotService {
             "diferenca", "diferencas", "comparar", "comparacao", "categoria", "categorias"
     );
 
+    @PersistenceContext
+    private EntityManager entityManager;
+
     private final CatalogoIaService catalogoIaService;
     private final ConhecimentoIaService conhecimentoIaService;
+    private final ObjectMapper objectMapper;
 
     private final Map<String, List<ProdutoBotDTO>> contextoProdutosPorSessao = new ConcurrentHashMap<>();
     private final Map<String, Set<Long>> produtosJaMostradosPorSessao = new ConcurrentHashMap<>();
 
     public VideiraBotService(
             CatalogoIaService catalogoIaService,
-            ConhecimentoIaService conhecimentoIaService
+            ConhecimentoIaService conhecimentoIaService,
+            ObjectMapper objectMapper
     ) {
         this.catalogoIaService = catalogoIaService;
         this.conhecimentoIaService = conhecimentoIaService;
+        this.objectMapper = objectMapper;
     }
 
     public BotConversaResponse responder(BotConversaRequest request) {
@@ -100,10 +113,10 @@ public class VideiraBotService {
 
         String mensagemNorm = normalizar(mensagemOriginal);
 
-        // 0. SAUDAÇÕES BÁSICAS + STATUS DE FUNCIONAMENTO DA LOJA
-        Optional<BotConversaResponse> respostaSaudacao = tentarResponderSaudacao(mensagemNorm);
-        if (respostaSaudacao.isPresent()) {
-            return respostaSaudacao.get();
+        // 0. SAUDAÇÕES BÁSICAS OU PERGUNTAS SOBRE HORÁRIO / SE A LOJA ESTÁ ABERTA OU FECHADA
+        Optional<BotConversaResponse> respostaSaudacaoOuHorario = tentarResponderSaudacaoOuHorario(mensagemNorm);
+        if (respostaSaudacaoOuHorario.isPresent()) {
+            return respostaSaudacaoOuHorario.get();
         }
 
         boolean pediuOutro = pediuMaisOpcoes(mensagemNorm);
@@ -115,7 +128,7 @@ public class VideiraBotService {
                 catalogo
         );
 
-        // 0.1. PEDIDO NATURAL / LISTA COM QUANTIDADES (EX.: "quero um whey de morango", "200g de albumina")
+        // 0.1. PEDIDO NATURAL / LISTA COM QUANTIDADES
         Optional<BotConversaResponse> pedidoPorLista = tentarProcessarPedidoLista(
                 sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
         );
@@ -123,7 +136,7 @@ public class VideiraBotService {
             return pedidoPorLista.get();
         }
 
-        // 0.3. CONHECIMENTO APROVADO (PRIORIDADE PARA RESPOSTAS JÁ VALIDADAS)
+        // 0.3. CONHECIMENTO APROVADO
         Optional<ConhecimentoBot> aprovadoOpt = conhecimentoIaService.buscarConhecimentoAprovado(mensagemOriginal);
         if (aprovadoOpt.isPresent()) {
             ConhecimentoBot conhecimento = aprovadoOpt.get();
@@ -167,7 +180,7 @@ public class VideiraBotService {
             }
         }
 
-        // 0.4. PERGUNTAS COMPARATIVAS (EX.: "qual a diferença do própolis 70 para o 30", "percarbonato e bicarbonato")
+        // 0.4. PERGUNTAS COMPARATIVAS
         if (ehPerguntaComparativa(mensagemNorm)) {
             Optional<BotConversaResponse> comparacao = tentarResolverComparacao(
                     sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
@@ -177,7 +190,7 @@ public class VideiraBotService {
             }
         }
 
-        // 0.5. LISTAGEM AMPLA DE SABORES / TODAS AS OPÇÕES (EX.: "todos os sabores de whey", "quais creatinas você tem")
+        // 0.5. LISTAGEM AMPLA DE SABORES / TODAS AS OPÇÕES
         if (pediuTodosSaboresOuOpcoes(mensagemNorm)) {
             Optional<BotConversaResponse> todosItens = tentarListarTodasOpcoes(
                     sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
@@ -197,7 +210,7 @@ public class VideiraBotService {
             }
         }
 
-        // 2. BUSCA POR CATEGORIA EXATA OU PARCIAL (EX.: "petiscos", "tem petiscos?", "chás")
+        // 2. BUSCA POR CATEGORIA EXATA OU PARCIAL
         List<ProdutoBotDTO> porCategoria = buscarPorCategoria(mensagemOriginal, catalogo, 12).stream()
                 .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
                 .toList();
@@ -265,9 +278,9 @@ public class VideiraBotService {
     }
 
     // =========================================================================
-    // SAUDAÇÕES BÁSICAS + HORÁRIO DE FUNCIONAMENTO
+    // SAUDAÇÕES + HORÁRIO DE FUNCIONAMENTO E FLAG MANUAL (tb_horario_loja)
     // =========================================================================
-    private Optional<BotConversaResponse> tentarResponderSaudacao(String mensagemNorm) {
+    private Optional<BotConversaResponse> tentarResponderSaudacaoOuHorario(String mensagemNorm) {
         if (mensagemNorm.isBlank()) {
             return Optional.empty();
         }
@@ -275,26 +288,173 @@ public class VideiraBotService {
         boolean ehSaudacao = SAUDACOES_BASICAS.contains(mensagemNorm)
                 || mensagemNorm.matches("^(oi+|ola+|bom dia|boa tarde|boa noite)(\\s+(videirinha|bot|tudo bem|como vai|beleza))?$");
 
-        if (!ehSaudacao) {
+        boolean perguntouHorarioOuStatus = ehPerguntaHorarioOuFuncionamento(mensagemNorm);
+
+        if (!ehSaudacao && !perguntouHorarioOuStatus) {
             return Optional.empty();
         }
 
         LocalDateTime agora = LocalDateTime.now(FUSO_LOJA);
         String saudacaoPorHora = obterSaudacaoPorHora(agora.toLocalTime());
-        boolean lojaAberta = isLojaAberta(agora);
+        StatusFuncionamentoLoja status = consultarStatusHorarioLoja(agora);
+
+        String blocoHorarios = status.resumoHorarios().isBlank()
+                ? ""
+                : "\n\n**Horário de funcionamento semanal:**\n" + status.resumoHorarios();
 
         String texto;
-        if (lojaAberta) {
-            texto = saudacaoPorHora + "! Eu sou a **Videirinha**, assistente da **Videira Natural** (Av. Gen. Mac Arthur, 475 - Imbiribeira, Recife).\n\n"
-                    + "Estamos **abertos agora** (seg. a sex. das 08h às 18h e sáb. das 08h às 13h)! "
-                    + "Você já pode tirar dúvidas sobre produtos ou mandar sua lista de pedido por aqui (ex.: `200g de albumina e 1 creatina`).";
+        if (status.aberta()) {
+            String intro = ehSaudacao
+                    ? saudacaoPorHora + "! Eu sou a **Videirinha**, assistente da **Videira Natural** (Av. Gen. Mac Arthur, 475 - Imbiribeira, Recife).\n\n"
+                    : "";
+
+            texto = intro
+                    + "Estamos **abertos agora**!"
+                    + (status.horarioHoje().isBlank() ? "" : " Hoje funcionamos de **" + status.horarioHoje() + "**.")
+                    + blocoHorarios
+                    + "\n\nVocê já pode tirar dúvidas sobre produtos ou mandar sua lista de pedido por aqui (ex.: `200g de albumina e 1 creatina`).";
         } else {
-            texto = saudacaoPorHora + "! Eu sou a **Videirinha**, assistente da **Videira Natural**.\n\n"
-                    + "No momento estamos **fechados** (atendimento seg. a sex. das 08h às 18h e sáb. das 08h às 13h), mas **você pode fazer seus pedidos normalmente por aqui ou pelo app a qualquer hora**! "
-                    + "A **retirada na loja ou entrega** acontece no **próximo dia útil**. Como posso te ajudar hoje?";
+            String intro = ehSaudacao
+                    ? saudacaoPorHora + "! Eu sou a **Videirinha**, assistente da **Videira Natural**.\n\n"
+                    : "";
+
+            String avisoFechado = status.fechadoManual()
+                    ? "No momento a loja está **fechada temporariamente**"
+                    : "No momento estamos **fechados**";
+
+            texto = intro
+                    + avisoFechado
+                    + ", mas **você pode fazer seus pedidos normalmente por aqui ou pelo app a qualquer hora**! "
+                    + "A **retirada na loja ou entrega** acontece no **próximo dia útil**."
+                    + blocoHorarios
+                    + "\n\nComo posso te ajudar hoje?";
         }
 
         return Optional.of(new BotConversaResponse(texto, List.of()));
+    }
+
+    private boolean ehPerguntaHorarioOuFuncionamento(String norm) {
+        if (norm.length() > 90) return false;
+
+        boolean citaHorario = norm.contains("horario")
+                || norm.contains("funcionamento")
+                || norm.contains("que horas")
+                || norm.contains("qual hora");
+
+        boolean citaAbertoFechado = norm.matches(".*\\b(esta|ta|estao|tao|fica|abre|abrem|aberto|aberta|fecha|fecham|fechado|fechada|funciona|funcionam)\\b.*")
+                && (norm.contains("loja")
+                || norm.contains("hoje")
+                || norm.contains("agora")
+                || norm.contains("amanha")
+                || norm.contains("sabado")
+                || norm.contains("domingo")
+                || norm.contains("segunda")
+                || norm.contains("terca")
+                || norm.contains("quarta")
+                || norm.contains("quinta")
+                || norm.contains("sexta")
+                || norm.contains("voces")
+                || norm.matches("^(esta|ta|estao|tao)\\s+(aberto|aberta|fechado|fechada)\\??$"));
+
+        return citaHorario || citaAbertoFechado;
+    }
+
+    private StatusFuncionamentoLoja consultarStatusHorarioLoja(LocalDateTime agora) {
+        try {
+            HorarioLoja config = entityManager.find(HorarioLoja.class, 1L);
+            if (config == null) {
+                return statusFallback(agora);
+            }
+
+            List<DiaHorarioItem> dias = parseHorariosJson(config.getHorariosJson());
+            String resumo = montarResumoHorarios(dias);
+            String chaveDiaAtual = mapearDiaSemana(agora.getDayOfWeek());
+            String horarioHoje = "";
+
+            DiaHorarioItem diaHoje = dias.stream()
+                    .filter(d -> chaveDiaAtual.equalsIgnoreCase(d.dia()))
+                    .findFirst()
+                    .orElse(null);
+
+            if (diaHoje != null && Boolean.TRUE.equals(diaHoje.habilitado())
+                    && diaHoje.abre() != null && diaHoje.fecha() != null) {
+                horarioHoje = diaHoje.abre().trim() + " às " + diaHoje.fecha().trim();
+            }
+
+            if (Boolean.TRUE.equals(config.getFechadoManual())) {
+                return new StatusFuncionamentoLoja(false, true, horarioHoje, resumo);
+            }
+
+            if (diaHoje == null || !Boolean.TRUE.equals(diaHoje.habilitado())
+                    || diaHoje.abre() == null || diaHoje.fecha() == null) {
+                return new StatusFuncionamentoLoja(false, false, "", resumo);
+            }
+
+            LocalTime horaAtual = agora.toLocalTime();
+            LocalTime abre = LocalTime.parse(diaHoje.abre().trim(), FORMATO_HORA);
+            LocalTime fecha = LocalTime.parse(diaHoje.fecha().trim(), FORMATO_HORA);
+            boolean abertaAgora = !horaAtual.isBefore(abre) && horaAtual.isBefore(fecha);
+
+            return new StatusFuncionamentoLoja(abertaAgora, false, horarioHoje, resumo);
+        } catch (Exception e) {
+            return statusFallback(agora);
+        }
+    }
+
+    private List<DiaHorarioItem> parseHorariosJson(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<DiaHorarioItem>>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private String montarResumoHorarios(List<DiaHorarioItem> dias) {
+        if (dias == null || dias.isEmpty()) {
+            return "";
+        }
+        return dias.stream()
+                .map(d -> {
+                    String nomeDia = (d.label() != null && !d.label().isBlank()) ? d.label() : d.dia();
+                    if (Boolean.TRUE.equals(d.habilitado()) && d.abre() != null && d.fecha() != null) {
+                        return "• " + nomeDia + ": " + d.abre() + " às " + d.fecha();
+                    }
+                    return "• " + nomeDia + ": Fechado";
+                })
+                .collect(Collectors.joining("\n"));
+    }
+
+    private String mapearDiaSemana(DayOfWeek dayOfWeek) {
+        return switch (dayOfWeek) {
+            case MONDAY -> "SEGUNDA";
+            case TUESDAY -> "TERCA";
+            case WEDNESDAY -> "QUARTA";
+            case THURSDAY -> "QUINTA";
+            case FRIDAY -> "SEXTA";
+            case SATURDAY -> "SABADO";
+            case SUNDAY -> "DOMINGO";
+        };
+    }
+
+    private StatusFuncionamentoLoja statusFallback(LocalDateTime agora) {
+        DayOfWeek dia = agora.getDayOfWeek();
+        LocalTime hora = agora.toLocalTime();
+        boolean aberta;
+        String horarioHoje;
+        if (dia == DayOfWeek.SUNDAY) {
+            aberta = false;
+            horarioHoje = "";
+        } else if (dia == DayOfWeek.SATURDAY) {
+            aberta = !hora.isBefore(LocalTime.of(8, 0)) && hora.isBefore(LocalTime.of(13, 0));
+            horarioHoje = "08:00 às 13:00";
+        } else {
+            aberta = !hora.isBefore(LocalTime.of(8, 0)) && hora.isBefore(LocalTime.of(18, 0));
+            horarioHoje = "08:00 às 18:00";
+        }
+        return new StatusFuncionamentoLoja(aberta, false, horarioHoje, "");
     }
 
     private String obterSaudacaoPorHora(LocalTime hora) {
@@ -307,18 +467,20 @@ public class VideiraBotService {
         return "Boa noite";
     }
 
-    private boolean isLojaAberta(LocalDateTime agora) {
-        DayOfWeek dia = agora.getDayOfWeek();
-        LocalTime hora = agora.toLocalTime();
+    private record DiaHorarioItem(
+            String dia,
+            String label,
+            Boolean habilitado,
+            String abre,
+            String fecha
+    ) {}
 
-        if (dia == DayOfWeek.SUNDAY) {
-            return false;
-        }
-        if (dia == DayOfWeek.SATURDAY) {
-            return !hora.isBefore(LocalTime.of(8, 0)) && hora.isBefore(LocalTime.of(13, 0));
-        }
-        return !hora.isBefore(LocalTime.of(8, 0)) && hora.isBefore(LocalTime.of(18, 0));
-    }
+    private record StatusFuncionamentoLoja(
+            boolean aberta,
+            boolean fechadoManual,
+            String horarioHoje,
+            String resumoHorarios
+    ) {}
 
     // =========================================================================
     // BUSCA DIRETA POR CATEGORIA (EX.: "petiscos", "tem petiscos?", "chás")
