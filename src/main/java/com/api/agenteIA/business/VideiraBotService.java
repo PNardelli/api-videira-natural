@@ -80,19 +80,17 @@ public class VideiraBotService {
 
     private final CatalogoIaService catalogoIaService;
     private final ConhecimentoIaService conhecimentoIaService;
-    private final ObjectMapper objectMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final Map<String, List<ProdutoBotDTO>> contextoProdutosPorSessao = new ConcurrentHashMap<>();
     private final Map<String, Set<Long>> produtosJaMostradosPorSessao = new ConcurrentHashMap<>();
 
     public VideiraBotService(
             CatalogoIaService catalogoIaService,
-            ConhecimentoIaService conhecimentoIaService,
-            ObjectMapper objectMapper
+            ConhecimentoIaService conhecimentoIaService
     ) {
         this.catalogoIaService = catalogoIaService;
         this.conhecimentoIaService = conhecimentoIaService;
-        this.objectMapper = objectMapper;
     }
 
     public BotConversaResponse responder(BotConversaRequest request) {
