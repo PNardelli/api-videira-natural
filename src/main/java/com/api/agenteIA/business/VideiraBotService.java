@@ -8,8 +8,12 @@ import com.api.agenteIA.entity.ConhecimentoBot;
 import org.springframework.stereotype.Service;
 
 import java.text.Normalizer;
+import java.time.DayOfWeek;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+        import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -19,6 +23,13 @@ public class VideiraBotService {
 
     private static final String MENSAGEM_FALLBACK =
             "Desculpa por isso, eu não entendi, sou uma IA aprendendo, pode ser mais específico?";
+
+    private static final ZoneId FUSO_LOJA = ZoneId.of("America/Recife");
+
+    private static final Set<String> SAUDACOES_BASICAS = Set.of(
+            "oi", "ola", "oie", "opa",
+            "bom dia", "boa tarde", "boa noite"
+    );
 
     private static final Pattern PADRAO_ITEM_PEDIDO = Pattern.compile(
             "(?:^|\\b)(\\d+(?:[.,]\\d+)?)\\s*(kg|kilos?|quilos?|g|gr|gramas?|un|unid(?:ade|ades)?|potes?|pacotes?|caixas?|pct)?\\s*(?:de\\s+|do\\s+|da\\s+|dos\\s+|das\\s+)?([a-z0-9\\s]{2,50})$",
@@ -53,7 +64,8 @@ public class VideiraBotService {
             "ando", "muito", "pouco", "hoje", "agora", "desses", "dessas", "entre",
             "adiciona", "adicionar", "coloca", "colocar", "bota", "botar", "manda", "mandar",
             "pegar", "comprar", "todos", "todas", "todo", "toda", "tudo", "sabor", "sabores",
-            "opcao", "opcoes", "variedade", "variedades", "tipos", "tipo", "lista", "listar", "ver"
+            "opcao", "opcoes", "variedade", "variedades", "tipos", "tipo", "lista", "listar", "ver",
+            "diferenca", "diferencas", "comparar", "comparacao", "categoria", "categorias"
     );
 
     private final CatalogoIaService catalogoIaService;
@@ -81,12 +93,19 @@ public class VideiraBotService {
 
         if (mensagemOriginal.isBlank()) {
             return new BotConversaResponse(
-                    "Como posso ajudar você hoje? Pergunte por um produto, sabores disponíveis ou mande sua lista de pedido!",
+                    "Como posso ajudar você hoje? Pergunte por um produto, categoria ou mande sua lista de pedido!",
                     List.of()
             );
         }
 
         String mensagemNorm = normalizar(mensagemOriginal);
+
+        // 0. SAUDAÇÕES BÁSICAS + STATUS DE FUNCIONAMENTO DA LOJA
+        Optional<BotConversaResponse> respostaSaudacao = tentarResponderSaudacao(mensagemNorm);
+        if (respostaSaudacao.isPresent()) {
+            return respostaSaudacao.get();
+        }
+
         boolean pediuOutro = pediuMaisOpcoes(mensagemNorm);
 
         List<ProdutoBotDTO> catalogo = catalogoIaService.listarProdutosDisponiveis();
@@ -96,7 +115,7 @@ public class VideiraBotService {
                 catalogo
         );
 
-        // 0. PEDIDO NATURAL / LISTA COM QUANTIDADES (EX.: "quero um whey de morango", "200g de albumina")
+        // 0.1. PEDIDO NATURAL / LISTA COM QUANTIDADES (EX.: "quero um whey de morango", "200g de albumina")
         Optional<BotConversaResponse> pedidoPorLista = tentarProcessarPedidoLista(
                 sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
         );
@@ -104,27 +123,7 @@ public class VideiraBotService {
             return pedidoPorLista.get();
         }
 
-        // 0.5. LISTAGEM AMPLA DE SABORES / TODAS AS OPÇÕES (EX.: "todos os sabores de whey", "mostra tudo")
-        if (pediuTodosSaboresOuOpcoes(mensagemNorm)) {
-            Optional<BotConversaResponse> todosItens = tentarListarTodasOpcoes(
-                    sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
-            );
-            if (todosItens.isPresent()) {
-                return todosItens.get();
-            }
-        }
-
-        // 1. CONTRA-RESPOSTA SOBRE OS PRODUTOS ATIVOS NA CONVERSA ATUAL
-        if (!emContexto.isEmpty()) {
-            Optional<BotConversaResponse> contraResposta = tentarResolverContraResposta(
-                    sessaoId, mensagemNorm, emContexto, jaMostrados, pediuOutro
-            );
-            if (contraResposta.isPresent()) {
-                return contraResposta.get();
-            }
-        }
-
-        // 2. PALAVRAS-CHAVE TREINADAS -> PRODUTOS VINCULADOS
+        // 0.3. CONHECIMENTO APROVADO (PRIORIDADE PARA RESPOSTAS JÁ VALIDADAS)
         Optional<ConhecimentoBot> aprovadoOpt = conhecimentoIaService.buscarConhecimentoAprovado(mensagemOriginal);
         if (aprovadoOpt.isPresent()) {
             ConhecimentoBot conhecimento = aprovadoOpt.get();
@@ -166,6 +165,61 @@ public class VideiraBotService {
                         vinculados
                 );
             }
+        }
+
+        // 0.4. PERGUNTAS COMPARATIVAS (EX.: "qual a diferença do própolis 70 para o 30", "percarbonato e bicarbonato")
+        if (ehPerguntaComparativa(mensagemNorm)) {
+            Optional<BotConversaResponse> comparacao = tentarResolverComparacao(
+                    sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
+            );
+            if (comparacao.isPresent()) {
+                return comparacao.get();
+            }
+        }
+
+        // 0.5. LISTAGEM AMPLA DE SABORES / TODAS AS OPÇÕES (EX.: "todos os sabores de whey", "quais creatinas você tem")
+        if (pediuTodosSaboresOuOpcoes(mensagemNorm)) {
+            Optional<BotConversaResponse> todosItens = tentarListarTodasOpcoes(
+                    sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
+            );
+            if (todosItens.isPresent()) {
+                return todosItens.get();
+            }
+        }
+
+        // 1. CONTRA-RESPOSTA SOBRE OS PRODUTOS ATIVOS NA CONVERSA ATUAL
+        if (!emContexto.isEmpty()) {
+            Optional<BotConversaResponse> contraResposta = tentarResolverContraResposta(
+                    sessaoId, mensagemNorm, emContexto, jaMostrados, pediuOutro
+            );
+            if (contraResposta.isPresent()) {
+                return contraResposta.get();
+            }
+        }
+
+        // 2. BUSCA POR CATEGORIA EXATA OU PARCIAL (EX.: "petiscos", "tem petiscos?", "chás")
+        List<ProdutoBotDTO> porCategoria = buscarPorCategoria(mensagemOriginal, catalogo, 12).stream()
+                .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
+                .toList();
+
+        if (!porCategoria.isEmpty()) {
+            contextoProdutosPorSessao.put(sessaoId, porCategoria);
+            registrarMostrados(sessaoId, porCategoria);
+
+            String nomes = formatarListaNomes(porCategoria);
+            String rascunho = "Encontrei na categoria **" + porCategoria.get(0).categoriaNome()
+                    + "**: " + nomes + ". Quer saber mais sobre algum deles ou adicionar ao pedido?";
+
+            String idsStr = porCategoria.stream()
+                    .map(ProdutoBotDTO::id)
+                    .filter(Objects::nonNull)
+                    .map(String::valueOf)
+                    .distinct()
+                    .collect(Collectors.joining(","));
+
+            conhecimentoIaService.registrarPerguntaPendente(mensagemOriginal, rascunho, idsStr);
+
+            return new BotConversaResponse(rascunho, porCategoria);
         }
 
         // 3. NOME ESPECÍFICO DE PRODUTO NO CATÁLOGO
@@ -211,7 +265,216 @@ public class VideiraBotService {
     }
 
     // =========================================================================
-    // LISTAGEM COMPLETA DE SABORES / OPÇÕES (EX.: "todos os sabores de whey")
+    // SAUDAÇÕES BÁSICAS + HORÁRIO DE FUNCIONAMENTO
+    // =========================================================================
+    private Optional<BotConversaResponse> tentarResponderSaudacao(String mensagemNorm) {
+        if (mensagemNorm.isBlank()) {
+            return Optional.empty();
+        }
+
+        boolean ehSaudacao = SAUDACOES_BASICAS.contains(mensagemNorm)
+                || mensagemNorm.matches("^(oi+|ola+|bom dia|boa tarde|boa noite)(\\s+(videirinha|bot|tudo bem|como vai|beleza))?$");
+
+        if (!ehSaudacao) {
+            return Optional.empty();
+        }
+
+        LocalDateTime agora = LocalDateTime.now(FUSO_LOJA);
+        String saudacaoPorHora = obterSaudacaoPorHora(agora.toLocalTime());
+        boolean lojaAberta = isLojaAberta(agora);
+
+        String texto;
+        if (lojaAberta) {
+            texto = saudacaoPorHora + "! Eu sou a **Videirinha**, assistente da **Videira Natural** (Av. Gen. Mac Arthur, 475 - Imbiribeira, Recife).\n\n"
+                    + "Estamos **abertos agora** (seg. a sex. das 08h às 18h e sáb. das 08h às 13h)! "
+                    + "Você já pode tirar dúvidas sobre produtos ou mandar sua lista de pedido por aqui (ex.: `200g de albumina e 1 creatina`).";
+        } else {
+            texto = saudacaoPorHora + "! Eu sou a **Videirinha**, assistente da **Videira Natural**.\n\n"
+                    + "No momento estamos **fechados** (atendimento seg. a sex. das 08h às 18h e sáb. das 08h às 13h), mas **você pode fazer seus pedidos normalmente por aqui ou pelo app a qualquer hora**! "
+                    + "A **retirada na loja ou entrega** acontece no **próximo dia útil**. Como posso te ajudar hoje?";
+        }
+
+        return Optional.of(new BotConversaResponse(texto, List.of()));
+    }
+
+    private String obterSaudacaoPorHora(LocalTime hora) {
+        if (hora.isBefore(LocalTime.NOON)) {
+            return "Bom dia";
+        }
+        if (hora.isBefore(LocalTime.of(18, 0))) {
+            return "Boa tarde";
+        }
+        return "Boa noite";
+    }
+
+    private boolean isLojaAberta(LocalDateTime agora) {
+        DayOfWeek dia = agora.getDayOfWeek();
+        LocalTime hora = agora.toLocalTime();
+
+        if (dia == DayOfWeek.SUNDAY) {
+            return false;
+        }
+        if (dia == DayOfWeek.SATURDAY) {
+            return !hora.isBefore(LocalTime.of(8, 0)) && hora.isBefore(LocalTime.of(13, 0));
+        }
+        return !hora.isBefore(LocalTime.of(8, 0)) && hora.isBefore(LocalTime.of(18, 0));
+    }
+
+    // =========================================================================
+    // BUSCA DIRETA POR CATEGORIA (EX.: "petiscos", "tem petiscos?", "chás")
+    // =========================================================================
+    private List<ProdutoBotDTO> buscarPorCategoria(String consulta, List<ProdutoBotDTO> catalogo, int limite) {
+        List<String> termos = extrairTermos(consulta);
+        if (termos.isEmpty() || catalogo.isEmpty()) return List.of();
+
+        return catalogo.stream()
+                .map(p -> {
+                    String catNorm = normalizar(p.categoriaNome());
+                    if (catNorm.isBlank()) return Map.entry(p, 0);
+
+                    int pontos = 0;
+                    for (String termo : termos) {
+                        if (termo.length() < 3) continue;
+                        if (catNorm.equals(termo)) {
+                            pontos += 12;
+                        } else if (contemPalavraInteira(catNorm, termo)) {
+                            pontos += 9;
+                        } else if (catNorm.contains(termo)) {
+                            pontos += 6;
+                        }
+                    }
+                    return Map.entry(p, pontos);
+                })
+                .filter(e -> e.getValue() >= 6)
+                .sorted((a, b) -> {
+                    int cmp = Integer.compare(b.getValue(), a.getValue());
+                    if (cmp != 0) return cmp;
+                    return Objects.toString(a.getKey().nome(), "")
+                            .compareToIgnoreCase(Objects.toString(b.getKey().nome(), ""));
+                })
+                .limit(limite)
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    // =========================================================================
+    // COMPARAÇÃO DE PRODUTOS + RASCUNHO PARA APROVAÇÃO
+    // =========================================================================
+    private boolean ehPerguntaComparativa(String norm) {
+        return norm.contains("diferenca")
+                || norm.contains("compar")
+                || norm.contains("melhor entre")
+                || norm.matches(".*\\b\\d+\\s+(e|para o|x|vs)\\s+\\d+\\b.*");
+    }
+
+    private Optional<BotConversaResponse> tentarResolverComparacao(
+            String sessaoId,
+            String mensagemOriginal,
+            String mensagemNorm,
+            List<ProdutoBotDTO> catalogo,
+            List<ProdutoBotDTO> emContexto
+    ) {
+        List<String> termos = extrairTermos(mensagemOriginal);
+        List<ProdutoBotDTO> encontrados = buscarCandidatosComparacao(termos, catalogo);
+
+        if (encontrados.isEmpty() && !emContexto.isEmpty()) {
+            encontrados = emContexto;
+        }
+
+        if (encontrados.isEmpty()) {
+            registrarPendenteSeRelevante(mensagemOriginal, mensagemNorm);
+            return Optional.empty();
+        }
+
+        contextoProdutosPorSessao.put(sessaoId, encontrados);
+        registrarMostrados(sessaoId, encontrados);
+
+        String respostaSugerida = montarTextoComparacao(mensagemNorm, termos, encontrados);
+        String produtoIds = encontrados.stream()
+                .map(ProdutoBotDTO::id)
+                .filter(Objects::nonNull)
+                .map(String::valueOf)
+                .distinct()
+                .collect(Collectors.joining(","));
+
+        conhecimentoIaService.registrarPerguntaPendente(mensagemOriginal, respostaSugerida, produtoIds);
+
+        return Optional.of(new BotConversaResponse(respostaSugerida, encontrados));
+    }
+
+    private List<ProdutoBotDTO> buscarCandidatosComparacao(List<String> termos, List<ProdutoBotDTO> catalogo) {
+        if (termos.isEmpty() || catalogo.isEmpty()) return List.of();
+
+        return catalogo.stream()
+                .map(p -> {
+                    String nomeNorm = normalizar(p.nome());
+                    String catNorm = normalizar(p.categoriaNome());
+                    String desc = catalogoIaService.obterDescricaoProduto(p.id());
+                    String alvo = nomeNorm + " " + catNorm + " " + normalizar(desc);
+                    int pontos = 0;
+
+                    for (String termo : termos) {
+                        if (termo.matches("\\d+")) {
+                            if (contemPalavraInteira(nomeNorm, termo)) {
+                                pontos += 8;
+                            }
+                        } else if (contemPalavraInteira(nomeNorm, termo)) {
+                            pontos += 10;
+                        } else if (contemPalavraInteira(catNorm, termo)) {
+                            pontos += 7;
+                        } else if (nomeNorm.contains(termo)) {
+                            pontos += 5;
+                        } else if (contemPalavraInteira(alvo, termo)) {
+                            pontos += 2;
+                        }
+                    }
+                    return Map.entry(p, pontos);
+                })
+                .filter(e -> e.getValue() >= 5)
+                .sorted((a, b) -> {
+                    int cmp = Integer.compare(b.getValue(), a.getValue());
+                    if (cmp != 0) return cmp;
+                    return Objects.toString(a.getKey().nome(), "")
+                            .compareToIgnoreCase(Objects.toString(b.getKey().nome(), ""));
+                })
+                .limit(6)
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    private String montarTextoComparacao(
+            String mensagemNorm,
+            List<String> termos,
+            List<ProdutoBotDTO> encontrados
+    ) {
+        StringBuilder sb = new StringBuilder();
+
+        if (mensagemNorm.contains("propolis") && (mensagemNorm.contains("30") || mensagemNorm.contains("70"))) {
+            sb.append("Nos extratos de própolis, a principal diferença entre as versões **30** e **70** está na **concentração/intensidade**, além do preço e da disponibilidade atual na loja:\n\n");
+        } else {
+            String rotuloTermos = termos.isEmpty() ? "" : " sobre **" + String.join(", ", termos) + "**";
+            sb.append("Encontrei estes itens no catálogo").append(rotuloTermos).append(":\n\n");
+        }
+
+        for (ProdutoBotDTO p : encontrados) {
+            String preco = p.preco() != null
+                    ? String.format(Locale.forLanguageTag("pt-BR"), "R$ %.2f", p.preco())
+                    : "Consulte";
+            String disp = (p.estoque() != null && p.estoque() > 0) ? "Disponível" : "Indisponível no momento";
+            String desc = catalogoIaService.obterDescricaoProduto(p.id());
+
+            sb.append("• **").append(p.nome()).append("** — **").append(preco).append("** (").append(disp).append(")\n");
+            if (desc != null && !desc.isBlank()) {
+                sb.append("  ").append(desc.trim()).append("\n");
+            }
+        }
+
+        sb.append("\nConfira sempre a orientação do rótulo do fabricante e, se quiser adicionar algum disponível ao pedido, é só me falar!");
+        return sb.toString().trim();
+    }
+
+    // =========================================================================
+    // LISTAGEM COMPLETA DE SABORES / OPÇÕES
     // =========================================================================
     private boolean pediuTodosSaboresOuOpcoes(String norm) {
         return norm.contains("sabor")
@@ -224,7 +487,8 @@ public class VideiraBotService {
                 || norm.contains("ver todas")
                 || norm.contains("quais tipos")
                 || norm.contains("todas opcoes")
-                || norm.contains("todas as opcoes");
+                || norm.contains("todas as opcoes")
+                || norm.startsWith("quais ");
     }
 
     private Optional<BotConversaResponse> tentarListarTodasOpcoes(
@@ -238,7 +502,6 @@ public class VideiraBotService {
         List<ProdutoBotDTO> encontrados;
 
         if (!termos.isEmpty()) {
-            // Busca todos os produtos do catálogo que contenham os termos (ex.: "whey")
             encontrados = catalogo.stream()
                     .map(p -> {
                         String nomeNorm = normalizar(p.nome());
@@ -247,10 +510,12 @@ public class VideiraBotService {
                         for (String termo : termos) {
                             if (contemPalavraInteira(nomeNorm, termo)) {
                                 pontos += 10;
+                            } else if (contemPalavraInteira(catNorm, termo)) {
+                                pontos += 8;
                             } else if (nomeNorm.contains(termo)) {
                                 pontos += 6;
-                            } else if (contemPalavraInteira(catNorm, termo)) {
-                                pontos += 4;
+                            } else if (catNorm.contains(termo)) {
+                                pontos += 5;
                             }
                         }
                         return Map.entry(p, pontos);
@@ -266,7 +531,6 @@ public class VideiraBotService {
                     .map(Map.Entry::getKey)
                     .toList();
         } else if (!emContexto.isEmpty()) {
-            // Se o cliente só disse "mostra tudo" / "quais os sabores" após falar de um produto
             encontrados = emContexto;
         } else {
             return Optional.empty();
@@ -727,11 +991,21 @@ public class VideiraBotService {
     private List<String> extrairTermos(String texto) {
         String norm = normalizar(texto);
         if (norm.isBlank()) return List.of();
-        return Arrays.stream(norm.split("\\s+"))
-                .map(String::trim)
-                .filter(t -> t.length() >= 2 && !STOPWORDS.contains(t))
-                .distinct()
-                .toList();
+
+        List<String> resultado = new ArrayList<>();
+        for (String bruto : norm.split("\\s+")) {
+            String t = bruto.trim();
+            if (t.length() < 2 || STOPWORDS.contains(t)) continue;
+            if (!resultado.contains(t)) resultado.add(t);
+
+            if (t.length() > 3 && t.endsWith("s")) {
+                String singular = t.substring(0, t.length() - 1);
+                if (!STOPWORDS.contains(singular) && !resultado.contains(singular)) {
+                    resultado.add(singular);
+                }
+            }
+        }
+        return resultado;
     }
 
     private boolean pediuMaisOpcoes(String norm) {

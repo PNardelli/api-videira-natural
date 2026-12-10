@@ -30,7 +30,7 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<?> fazerLogin(@RequestBody AuthenticationDTO dadosLogin) {
         // O 'login' enviado pelo front é o whatsapp limpo
-        Optional<Usuario> usuarioOpt = usuarioRepository.findByLogin(dadosLogin.login());
+        Optional<Usuario> usuarioOpt = usuarioRepository.findByLogin(dadosLogin.login().toLowerCase());
 
         if (usuarioOpt.isPresent()) {
             Usuario usuario = usuarioOpt.get();
