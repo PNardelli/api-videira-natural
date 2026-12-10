@@ -10,8 +10,11 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
@@ -46,6 +49,34 @@ public class VideiraBotService {
             "gratidao", "grato", "grata",
             "brigadao", "brigado", "brigada",
             "show", "show de bola", "top", "perfeito", "maravilha", "tmj"
+    );
+
+    private static final Set<String> GATILHOS_DIRETOS_HUMANO = Set.of(
+            "humano", "atendente", "atendimento", "atendimento humano",
+            "vendedor", "vendedora", "gerente", "dono", "dona", "proprietario",
+            "loja", "equipe", "suporte", "suporte humano",
+            "whatsapp", "whats", "zap", "zapzap", "wpp",
+            "telefone", "contato", "numero", "falar com alguem",
+            "pessoa", "pessoa real", "transfere", "me transfere"
+    );
+
+    private static final Pattern PADRAO_TRANSBORDO_HUMANO = Pattern.compile(
+            ".*\\b(" +
+                    "(falar|conversar|tratar|atender|atendimento|passar|transferir|transfere|chamar|cham[ae]|direcionar|encaminhar)" +
+                    "\\s+(com\\s+|para\\s+|pra\\s+|pro\\s+|a\\s+|o\\s+|no\\s+|na\\s+|pelo\\s+|pela\\s+)?" +
+                    "(um\\s+|uma\\s+|o\\s+|a\\s+)?" +
+                    "(humano|pessoa|pessoa\\s+real|atendente|vendedor(?:a)?|loja|dono|dona|proprietario(?:a)?|responsavel|gerente|equipe|alguem|gente|suporte|whatsapp|whats|zap|wpp|telefone|direto)" +
+                    "|" +
+                    "(nao\\s+quero|nao\\s+gostaria|chega\\s+de|para\\s+de|parar\\s+de|sair\\s+d[oa]|dispenso|sem)" +
+                    "\\s+(falar\\s+com\\s+|conversar\\s+com\\s+|atendimento\\s+(?:de\\s+|com\\s+)?)?" +
+                    "(a\\s+|o\\s+|essa\\s+|esse\\s+)?" +
+                    "(ia|inteligencia\\s+artificial|robo|bot|videirinha|maquina|automatico|virtual)" +
+                    "|" +
+                    "(quero|preciso|prefiro|gostaria|pode\\s+me\\s+passar|me\\s+passa|qual\\s+(?:e\\s+)?o)\\s+(?:o\\s+|de\\s+|do\\s+|da\\s+)?" +
+                    "(whatsapp|whats|zap|zapzap|wpp|telefone|contato|numero\\s+da\\s+loja|atendimento\\s+humano)" +
+                    "|" +
+                    "(whatsapp|whats|zap|wpp)\\s+(?:da\\s+|do\\s+)?(videira|loja|voces)" +
+                    ")\\b.*"
     );
 
     private static final Pattern PADRAO_ITEM_PEDIDO = Pattern.compile(
@@ -88,6 +119,9 @@ public class VideiraBotService {
     @PersistenceContext
     private EntityManager entityManager;
 
+    @Value("${videira.whatsapp.numero:5581999999999}")
+    private String whatsappNumeroLoja;
+
     private final CatalogoIaService catalogoIaService;
     private final ConhecimentoIaService conhecimentoIaService;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -121,13 +155,19 @@ public class VideiraBotService {
 
         String mensagemNorm = normalizar(mensagemOriginal);
 
-        // 0. SAUDAÇÕES BÁSICAS OU PERGUNTAS SOBRE HORÁRIO / SE A LOJA ESTÁ ABERTA OU FECHADA
+        // 0. TRANSBORDO PARA ATENDIMENTO HUMANO / WHATSAPP DA LOJA
+        Optional<BotConversaResponse> respostaHumano = tentarTransferirAtendimentoHumano(mensagemNorm);
+        if (respostaHumano.isPresent()) {
+            return respostaHumano.get();
+        }
+
+        // 0.1. SAUDAÇÕES BÁSICAS OU PERGUNTAS SOBRE HORÁRIO / SE A LOJA ESTÁ ABERTA OU FECHADA
         Optional<BotConversaResponse> respostaSaudacaoOuHorario = tentarResponderSaudacaoOuHorario(mensagemNorm);
         if (respostaSaudacaoOuHorario.isPresent()) {
             return respostaSaudacaoOuHorario.get();
         }
 
-        // 0.0. AGRADECIMENTOS
+        // 0.2. AGRADECIMENTOS
         Optional<BotConversaResponse> respostaAgradecimento = tentarResponderAgradecimento(mensagemNorm);
         if (respostaAgradecimento.isPresent()) {
             return respostaAgradecimento.get();
@@ -142,7 +182,7 @@ public class VideiraBotService {
                 catalogo
         );
 
-        // 0.1. PEDIDO NATURAL / LISTA COM QUANTIDADES
+        // 0.3. PEDIDO NATURAL / LISTA COM QUANTIDADES
         Optional<BotConversaResponse> pedidoPorLista = tentarProcessarPedidoLista(
                 sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
         );
@@ -150,7 +190,7 @@ public class VideiraBotService {
             return pedidoPorLista.get();
         }
 
-        // 0.3. CONHECIMENTO APROVADO
+        // 0.4. CONHECIMENTO APROVADO
         Optional<ConhecimentoBot> aprovadoOpt = conhecimentoIaService.buscarConhecimentoAprovado(mensagemOriginal);
         if (aprovadoOpt.isPresent()) {
             ConhecimentoBot conhecimento = aprovadoOpt.get();
@@ -194,7 +234,7 @@ public class VideiraBotService {
             }
         }
 
-        // 0.4. PERGUNTAS COMPARATIVAS
+        // 0.5. PERGUNTAS COMPARATIVAS
         if (ehPerguntaComparativa(mensagemNorm)) {
             Optional<BotConversaResponse> comparacao = tentarResolverComparacao(
                     sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
@@ -204,7 +244,7 @@ public class VideiraBotService {
             }
         }
 
-        // 0.5. LISTAGEM AMPLA DE SABORES / TODAS AS OPÇÕES
+        // 0.6. LISTAGEM AMPLA DE SABORES / TODAS AS OPÇÕES
         if (pediuTodosSaboresOuOpcoes(mensagemNorm)) {
             Optional<BotConversaResponse> todosItens = tentarListarTodasOpcoes(
                     sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
@@ -292,6 +332,45 @@ public class VideiraBotService {
     }
 
     // =========================================================================
+    // TRANSBORDO PARA WHATSAPP / ATENDIMENTO HUMANO DA VIDEIRA NATURAL
+    // =========================================================================
+    private Optional<BotConversaResponse> tentarTransferirAtendimentoHumano(String mensagemNorm) {
+        if (mensagemNorm.isBlank() || mensagemNorm.length() > 140) {
+            return Optional.empty();
+        }
+
+        boolean querHumano = GATILHOS_DIRETOS_HUMANO.contains(mensagemNorm)
+                || PADRAO_TRANSBORDO_HUMANO.matcher(mensagemNorm).matches();
+
+        if (!querHumano) {
+            return Optional.empty();
+        }
+
+        String linkWhatsApp = montarLinkWhatsAppLoja();
+
+        String texto = "Sem problemas! 💚 Vou te direcionar para falar diretamente com a equipe da **Videira Natural** no WhatsApp.\n\n"
+                + "👉 [Clique aqui para falar no WhatsApp da Videira](" + linkWhatsApp + ")\n\n"
+                + "Se preferir copiar o link: " + linkWhatsApp;
+
+        return Optional.of(new BotConversaResponse(texto, List.of()));
+    }
+
+    private String montarLinkWhatsAppLoja() {
+        String digitos = whatsappNumeroLoja != null ? whatsappNumeroLoja.replaceAll("\\D", "") : "";
+        if (digitos.isBlank()) {
+            digitos = "5581999999999";
+        } else if (!digitos.startsWith("55") && digitos.length() <= 11) {
+            digitos = "55" + digitos;
+        }
+        String mensagemInicial = URLEncoder.encode(
+                "Olá! Vim pelo chat da Videira Natural e gostaria de atendimento.",
+                StandardCharsets.UTF_8
+        ).replace("+", "%20");
+
+        return "https://wa.me/" + digitos + "?text=" + mensagemInicial;
+    }
+
+    // =========================================================================
     // AGRADECIMENTOS
     // =========================================================================
     private Optional<BotConversaResponse> tentarResponderAgradecimento(String mensagemNorm) {
@@ -359,7 +438,7 @@ public class VideiraBotService {
 
             texto = intro
                     + avisoFechado
-                    + ", mas **você pode fazer seus pedidos normalmente por aqui a qualquer hora**! "
+                    + ", mas **você pode fazer seus pedidos normalmente por aqui ou pelo app a qualquer hora**! "
                     + "A **retirada na loja ou entrega** acontece no **próximo dia útil**."
                     + blocoHorarios
                     + "\n\nComo posso te ajudar hoje?";
