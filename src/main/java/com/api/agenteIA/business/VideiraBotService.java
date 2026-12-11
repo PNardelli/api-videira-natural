@@ -35,10 +35,10 @@ public class VideiraBotService {
     private static final String MENSAGEM_FALLBACK =
             "Opa, ainda sou uma IA aprendendo e não consegui captar direitinho o que você quis dizer 😅\n\n"
                     + "Me diz de um jeito mais simples o que você precisa, tipo:\n"
-                    + "• *\"tem chá de camomila?\"* ou *\"mostra o que tem de suplemento\"*\n"
-                    + "• *\"quero 200g de albumina e 1 unidade de...\"*\n"
-                    + "• *\"ver meu pedido\"*, *\"limpar carrinho\"* ou *\"que horas vocês abrem?\"*\n"
-                    + "• ou é só falar *\"quero atendente\"* que eu te passo no WhatsApp!";
+                    + "• \"tem chá de camomila?\" ou \"mostra o que tem de suplemento\"\n"
+                    + "• \"quero 200g de albumina e 1 unidade de...\"\n"
+                    + "• \"ver meu pedido\", \"limpar carrinho\" ou \"que horas vocês abrem?\"\n"
+                    + "• ou é só falar \"quero atendente\" que eu te passo no WhatsApp!";
 
     private static final ZoneId FUSO_LOJA = ZoneId.of("America/Recife");
     private static final DateTimeFormatter FORMATO_HORA = DateTimeFormatter.ofPattern("HH:mm");
