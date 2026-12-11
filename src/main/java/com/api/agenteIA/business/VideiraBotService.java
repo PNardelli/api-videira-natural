@@ -13,6 +13,8 @@ import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
@@ -31,10 +33,16 @@ import java.util.stream.Collectors;
 public class VideiraBotService {
 
     private static final String MENSAGEM_FALLBACK =
-            "Desculpa por isso, eu não entendi, sou uma IA aprendendo, pode ser mais específico?";
+            "Opa, ainda sou uma IA aprendendo e não consegui captar direitinho o que você quis dizer 😅\n\n"
+                    + "Me diz de um jeito mais simples o que você precisa, tipo:\n"
+                    + "• *\"tem chá de camomila?\"* ou *\"mostra o que tem de suplemento\"*\n"
+                    + "• *\"quero 200g de albumina e 1 unidade de...\"*\n"
+                    + "• *\"ver meu pedido\"*, *\"limpar carrinho\"* ou *\"que horas vocês abrem?\"*\n"
+                    + "• ou é só falar *\"quero atendente\"* que eu te passo no WhatsApp!";
 
     private static final ZoneId FUSO_LOJA = ZoneId.of("America/Recife");
     private static final DateTimeFormatter FORMATO_HORA = DateTimeFormatter.ofPattern("HH:mm");
+    private static final BigDecimal PEDIDO_MINIMO_LOJA = new BigDecimal("10.00");
 
     private static final Set<String> SAUDACOES_BASICAS = Set.of(
             "oi", "ola", "oie", "opa",
@@ -99,6 +107,14 @@ public class VideiraBotService {
             Map.entry("dez", "10")
     );
 
+    private static final Map<String, List<String>> DICAS_CROSS_SELL = Map.of(
+            "suplement", List.of("cha", "mel", "propolis", "castanha"),
+            "whey", List.of("creatina", "aveia", "pasta de amendoim"),
+            "creatina", List.of("whey", "pre treino", "magnesio"),
+            "cha", List.of("mel", "propolis", "gengibre"),
+            "petisco", List.of("castanha", "mix", "semente")
+    );
+
     private static final Set<String> STOPWORDS = Set.of(
             "para", "que", "serve", "qual", "quais", "tem", "temos", "voces", "vocês",
             "como", "onde", "uma", "umas", "uns", "dos", "das", "com", "por", "pra",
@@ -119,7 +135,7 @@ public class VideiraBotService {
     @PersistenceContext
     private EntityManager entityManager;
 
-    @Value("${videira.whatsapp.numero:558192067373}")
+    @Value("${videira.whatsapp.numero:5581999999999}")
     private String whatsappNumeroLoja;
 
     private final CatalogoIaService catalogoIaService;
@@ -146,9 +162,13 @@ public class VideiraBotService {
                 ? request.mensagem().trim()
                 : "";
 
+        String primeiroNomeCliente = extrairPrimeiroNome(request);
+        BigDecimal subtotalAnterior = extrairSubtotalAtual(request);
+
         if (mensagemOriginal.isBlank()) {
+            String prefixo = primeiroNomeCliente.isBlank() ? "" : ", **" + primeiroNomeCliente + "**";
             return new BotConversaResponse(
-                    "Como posso ajudar você hoje? Pergunte por um produto, categoria ou mande sua lista de pedido!",
+                    "Como posso ajudar você hoje" + prefixo + "? Pergunte por um produto, categoria ou mande sua lista de pedido!",
                     List.of()
             );
         }
@@ -156,19 +176,19 @@ public class VideiraBotService {
         String mensagemNorm = normalizar(mensagemOriginal);
 
         // 0. TRANSBORDO PARA ATENDIMENTO HUMANO / WHATSAPP DA LOJA
-        Optional<BotConversaResponse> respostaHumano = tentarTransferirAtendimentoHumano(mensagemNorm);
+        Optional<BotConversaResponse> respostaHumano = tentarTransferirAtendimentoHumano(mensagemNorm, primeiroNomeCliente);
         if (respostaHumano.isPresent()) {
             return respostaHumano.get();
         }
 
         // 0.1. SAUDAÇÕES BÁSICAS OU PERGUNTAS SOBRE HORÁRIO / SE A LOJA ESTÁ ABERTA OU FECHADA
-        Optional<BotConversaResponse> respostaSaudacaoOuHorario = tentarResponderSaudacaoOuHorario(mensagemNorm);
+        Optional<BotConversaResponse> respostaSaudacaoOuHorario = tentarResponderSaudacaoOuHorario(mensagemNorm, primeiroNomeCliente);
         if (respostaSaudacaoOuHorario.isPresent()) {
             return respostaSaudacaoOuHorario.get();
         }
 
         // 0.2. AGRADECIMENTOS
-        Optional<BotConversaResponse> respostaAgradecimento = tentarResponderAgradecimento(mensagemNorm);
+        Optional<BotConversaResponse> respostaAgradecimento = tentarResponderAgradecimento(mensagemNorm, primeiroNomeCliente);
         if (respostaAgradecimento.isPresent()) {
             return respostaAgradecimento.get();
         }
@@ -182,9 +202,9 @@ public class VideiraBotService {
                 catalogo
         );
 
-        // 0.3. PEDIDO NATURAL / LISTA COM QUANTIDADES
+        // 0.3. PEDIDO NATURAL / LISTA COM QUANTIDADES + PEDIDO MÍNIMO R$ 10,00 + CROSS-SELL
         Optional<BotConversaResponse> pedidoPorLista = tentarProcessarPedidoLista(
-                sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto
+                sessaoId, mensagemOriginal, mensagemNorm, catalogo, emContexto, subtotalAnterior
         );
         if (pedidoPorLista.isPresent()) {
             return pedidoPorLista.get();
@@ -222,7 +242,7 @@ public class VideiraBotService {
             }
 
             if (vinculados.size() == 1) {
-                return montarRespostaDetalheProduto(vinculados.get(0), vinculados);
+                return montarRespostaDetalheProduto(vinculados.get(0), vinculados, catalogo);
             }
 
             if (vinculados.size() >= 2) {
@@ -257,14 +277,14 @@ public class VideiraBotService {
         // 1. CONTRA-RESPOSTA SOBRE OS PRODUTOS ATIVOS NA CONVERSA ATUAL
         if (!emContexto.isEmpty()) {
             Optional<BotConversaResponse> contraResposta = tentarResolverContraResposta(
-                    sessaoId, mensagemNorm, emContexto, jaMostrados, pediuOutro
+                    sessaoId, mensagemNorm, emContexto, jaMostrados, pediuOutro, catalogo
             );
             if (contraResposta.isPresent()) {
                 return contraResposta.get();
             }
         }
 
-        // 2. BUSCA POR CATEGORIA EXATA OU PARCIAL
+        // 2. BUSCA POR CATEGORIA EXATA, PARCIAL OU COM ERRO LEVE DE DIGITAÇÃO
         List<ProdutoBotDTO> porCategoria = buscarPorCategoria(mensagemOriginal, catalogo, 12).stream()
                 .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
                 .toList();
@@ -289,7 +309,7 @@ public class VideiraBotService {
             return new BotConversaResponse(rascunho, porCategoria);
         }
 
-        // 3. NOME ESPECÍFICO DE PRODUTO NO CATÁLOGO
+        // 3. NOME ESPECÍFICO DE PRODUTO NO CATÁLOGO (INCLUINDO DIGITAÇÃO APROXIMADA)
         List<ProdutoBotDTO> porNome = buscarPorNomeProduto(mensagemOriginal, catalogo, 10).stream()
                 .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
                 .toList();
@@ -297,10 +317,10 @@ public class VideiraBotService {
         if (!porNome.isEmpty()) {
             contextoProdutosPorSessao.put(sessaoId, porNome);
             registrarMostrados(sessaoId, porNome);
-            return montarRespostaDetalheProduto(porNome.get(0), porNome);
+            return montarRespostaDetalheProduto(porNome.get(0), porNome, catalogo);
         }
 
-        // 4. BUSCA POR DESCRIÇÃO / CATEGORIA COM PALAVRA INTEIRA
+        // 4. BUSCA POR DESCRIÇÃO / CATEGORIA (PALAVRA INTEIRA OU ERRO LEVE)
         List<ProdutoBotDTO> porDescricao = buscarPorDescricaoOuCategoria(mensagemOriginal, catalogo, 8).stream()
                 .filter(p -> !pediuOutro || p.id() == null || !jaMostrados.contains(p.id()))
                 .toList();
@@ -310,7 +330,7 @@ public class VideiraBotService {
             registrarMostrados(sessaoId, porDescricao);
 
             if (porDescricao.size() == 1) {
-                return montarRespostaDetalheProduto(porDescricao.get(0), porDescricao);
+                return montarRespostaDetalheProduto(porDescricao.get(0), porDescricao, catalogo);
             }
 
             String nomes = formatarListaNomes(porDescricao);
@@ -327,14 +347,42 @@ public class VideiraBotService {
             );
         }
 
+        String fallbackComNome = primeiroNomeCliente.isBlank()
+                ? MENSAGEM_FALLBACK
+                : MENSAGEM_FALLBACK.replaceFirst("Opa,", "Opa, **" + primeiroNomeCliente + "**,");
+
         registrarPendenteSeRelevante(mensagemOriginal, mensagemNorm);
-        return new BotConversaResponse(MENSAGEM_FALLBACK, List.of());
+        return new BotConversaResponse(fallbackComNome, List.of());
+    }
+
+    private String extrairPrimeiroNome(BotConversaRequest request) {
+        if (request == null) return "";
+        try {
+            String nome = request.clienteNome();
+            if (nome != null && !nome.isBlank()) {
+                return nome.trim().split("\\s+")[0];
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    private BigDecimal extrairSubtotalAtual(BotConversaRequest request) {
+        if (request == null) return BigDecimal.ZERO;
+        try {
+            BigDecimal sub = BigDecimal.valueOf(request.subtotalAtual());
+            if (sub != null && sub.compareTo(BigDecimal.ZERO) > 0) {
+                return sub;
+            }
+        } catch (Exception ignored) {
+        }
+        return BigDecimal.ZERO;
     }
 
     // =========================================================================
     // TRANSBORDO PARA WHATSAPP / ATENDIMENTO HUMANO DA VIDEIRA NATURAL
     // =========================================================================
-    private Optional<BotConversaResponse> tentarTransferirAtendimentoHumano(String mensagemNorm) {
+    private Optional<BotConversaResponse> tentarTransferirAtendimentoHumano(String mensagemNorm, String primeiroNome) {
         if (mensagemNorm.isBlank() || mensagemNorm.length() > 140) {
             return Optional.empty();
         }
@@ -346,26 +394,30 @@ public class VideiraBotService {
             return Optional.empty();
         }
 
-        String linkWhatsApp = montarLinkWhatsAppLoja();
+        String linkWhatsApp = montarLinkWhatsAppLoja(primeiroNome);
+        String chamadaNome = primeiroNome.isBlank() ? "" : ", **" + primeiroNome + "**";
 
-        String texto = "Sem problemas! 💚 Vou te direcionar para falar diretamente com a equipe da **Videira Natural** no WhatsApp.\n\n"
+        String texto = "Sem problemas" + chamadaNome + "! 💚 Vou te direcionar para falar diretamente com a equipe da **Videira Natural** no WhatsApp.\n\n"
                 + "👉 [Clique aqui para falar no WhatsApp da Videira](" + linkWhatsApp + ")\n\n"
                 + "Se preferir copiar o link: " + linkWhatsApp;
 
         return Optional.of(new BotConversaResponse(texto, List.of()));
     }
 
-    private String montarLinkWhatsAppLoja() {
+    private String montarLinkWhatsAppLoja(String primeiroNome) {
         String digitos = whatsappNumeroLoja != null ? whatsappNumeroLoja.replaceAll("\\D", "") : "";
         if (digitos.isBlank()) {
             digitos = "5581999999999";
         } else if (!digitos.startsWith("55") && digitos.length() <= 11) {
             digitos = "55" + digitos;
         }
-        String mensagemInicial = URLEncoder.encode(
-                "Olá! Vim pelo chat da Videira Natural e gostaria de atendimento.",
-                StandardCharsets.UTF_8
-        ).replace("+", "%20");
+
+        String saudacaoWpp = (primeiroNome != null && !primeiroNome.isBlank())
+                ? "Olá! Aqui é " + primeiroNome + ", vim pelo chat da Videira Natural e gostaria de atendimento."
+                : "Olá! Vim pelo chat da Videira Natural e gostaria de atendimento.";
+
+        String mensagemInicial = URLEncoder.encode(saudacaoWpp, StandardCharsets.UTF_8)
+                .replace("+", "%20");
 
         return "https://wa.me/" + digitos + "?text=" + mensagemInicial;
     }
@@ -373,7 +425,7 @@ public class VideiraBotService {
     // =========================================================================
     // AGRADECIMENTOS
     // =========================================================================
-    private Optional<BotConversaResponse> tentarResponderAgradecimento(String mensagemNorm) {
+    private Optional<BotConversaResponse> tentarResponderAgradecimento(String mensagemNorm, String primeiroNome) {
         if (mensagemNorm.isBlank() || mensagemNorm.length() > 60) {
             return Optional.empty();
         }
@@ -385,7 +437,9 @@ public class VideiraBotService {
             return Optional.empty();
         }
 
-        String texto = "Por nada! Fico muito feliz em ajudar 😊💚\n\n"
+        String chamadaNome = primeiroNome.isBlank() ? "" : ", **" + primeiroNome + "**";
+
+        String texto = "Por nada" + chamadaNome + "! Fico muito feliz em ajudar 😊💚\n\n"
                 + "Se precisar de mais algum produto, tirar dúvidas ou finalizar seu pedido na **Videira Natural**, é só me chamar!";
 
         return Optional.of(new BotConversaResponse(texto, List.of()));
@@ -394,7 +448,7 @@ public class VideiraBotService {
     // =========================================================================
     // SAUDAÇÕES + HORÁRIO DE FUNCIONAMENTO E FLAG MANUAL (tb_horario_loja)
     // =========================================================================
-    private Optional<BotConversaResponse> tentarResponderSaudacaoOuHorario(String mensagemNorm) {
+    private Optional<BotConversaResponse> tentarResponderSaudacaoOuHorario(String mensagemNorm, String primeiroNome) {
         if (mensagemNorm.isBlank()) {
             return Optional.empty();
         }
@@ -410,6 +464,7 @@ public class VideiraBotService {
 
         LocalDateTime agora = LocalDateTime.now(FUSO_LOJA);
         String saudacaoPorHora = obterSaudacaoPorHora(agora.toLocalTime());
+        String chamadaNome = primeiroNome.isBlank() ? "" : ", **" + primeiroNome + "**";
         StatusFuncionamentoLoja status = consultarStatusHorarioLoja(agora);
 
         String blocoHorarios = status.resumoHorarios().isBlank()
@@ -419,7 +474,7 @@ public class VideiraBotService {
         String texto;
         if (status.aberta()) {
             String intro = ehSaudacao
-                    ? saudacaoPorHora + "! Eu sou a **Videirinha**, assistente da **Videira Natural** (Av. Gen. Mac Arthur, 475 - Imbiribeira, Recife).\n\n"
+                    ? saudacaoPorHora + chamadaNome + "! Eu sou a **Videirinha**, assistente da **Videira Natural** (Av. Gen. Mac Arthur, 475 - Imbiribeira, Recife).\n\n"
                     : "";
 
             texto = intro
@@ -429,7 +484,7 @@ public class VideiraBotService {
                     + "\n\nVocê já pode tirar dúvidas sobre produtos ou mandar sua lista de pedido por aqui (ex.: `200g de albumina e 1 creatina`).";
         } else {
             String intro = ehSaudacao
-                    ? saudacaoPorHora + "! Eu sou a **Videirinha**, assistente da **Videira Natural**.\n\n"
+                    ? saudacaoPorHora + chamadaNome + "! Eu sou a **Videirinha**, assistente da **Videira Natural**.\n\n"
                     : "";
 
             String avisoFechado = status.fechadoManual()
@@ -597,7 +652,7 @@ public class VideiraBotService {
     ) {}
 
     // =========================================================================
-    // BUSCA DIRETA POR CATEGORIA (EX.: "petiscos", "tem petiscos?", "chás")
+    // BUSCA DIRETA POR CATEGORIA (COM TOLERÂNCIA A ERROS LEVES DE DIGITAÇÃO)
     // =========================================================================
     private List<ProdutoBotDTO> buscarPorCategoria(String consulta, List<ProdutoBotDTO> catalogo, int limite) {
         List<String> termos = extrairTermos(consulta);
@@ -616,6 +671,8 @@ public class VideiraBotService {
                         } else if (contemPalavraInteira(catNorm, termo)) {
                             pontos += 9;
                         } else if (catNorm.contains(termo)) {
+                            pontos += 6;
+                        } else if (correspondeAproximado(catNorm, termo)) {
                             pontos += 6;
                         }
                     }
@@ -694,13 +751,13 @@ public class VideiraBotService {
                             if (contemPalavraInteira(nomeNorm, termo)) {
                                 pontos += 8;
                             }
-                        } else if (contemPalavraInteira(nomeNorm, termo)) {
+                        } else if (contemPalavraInteira(nomeNorm, termo) || correspondeAproximado(nomeNorm, termo)) {
                             pontos += 10;
-                        } else if (contemPalavraInteira(catNorm, termo)) {
+                        } else if (contemPalavraInteira(catNorm, termo) || correspondeAproximado(catNorm, termo)) {
                             pontos += 7;
                         } else if (nomeNorm.contains(termo)) {
                             pontos += 5;
-                        } else if (contemPalavraInteira(alvo, termo)) {
+                        } else if (contemPalavraInteira(alvo, termo) || correspondeAproximado(alvo, termo)) {
                             pontos += 2;
                         }
                     }
@@ -784,9 +841,9 @@ public class VideiraBotService {
                         String catNorm = normalizar(p.categoriaNome());
                         int pontos = 0;
                         for (String termo : termos) {
-                            if (contemPalavraInteira(nomeNorm, termo)) {
+                            if (contemPalavraInteira(nomeNorm, termo) || correspondeAproximado(nomeNorm, termo)) {
                                 pontos += 10;
-                            } else if (contemPalavraInteira(catNorm, termo)) {
+                            } else if (contemPalavraInteira(catNorm, termo) || correspondeAproximado(catNorm, termo)) {
                                 pontos += 8;
                             } else if (nomeNorm.contains(termo)) {
                                 pontos += 6;
@@ -838,7 +895,7 @@ public class VideiraBotService {
     }
 
     // =========================================================================
-    // PEDIDO NATURAL / LISTA COM QUANTIDADES + NÚMEROS POR EXTENSO
+    // PEDIDO NATURAL / LISTA + PEDIDO MÍNIMO (R$ 10,00) + VENDA CRUZADA
     // =========================================================================
     private String converterNumerosPorExtenso(String textoNorm) {
         if (textoNorm == null || textoNorm.isBlank()) return "";
@@ -873,7 +930,8 @@ public class VideiraBotService {
             String mensagemOriginal,
             String mensagemNorm,
             List<ProdutoBotDTO> catalogo,
-            List<ProdutoBotDTO> emContexto
+            List<ProdutoBotDTO> emContexto,
+            BigDecimal subtotalAnterior
     ) {
         if (mensagemNorm.matches("^(quero |gostaria de |vou )?(fazer|montar|iniciar|comecar) (um |o |meu )?pedido$")) {
             return Optional.of(new BotConversaResponse(
@@ -887,7 +945,7 @@ public class VideiraBotService {
         if (emContexto.size() == 1 && normComNumeros.matches("^(quero|bota|coloca|adiciona|manda|pega)?\\s*\\d+(?:[.,]\\d+)?\\s*(kg|kilos?|quilos?|g|gr|gramas?|un|unid(?:ade|ades)?|potes?|pacotes?)?$")) {
             ProdutoBotDTO alvo = emContexto.get(0);
             String fraseComNome = normComNumeros + " " + alvo.nome();
-            return processarTrechosPedido(sessaoId, List.of(fraseComNome), catalogo);
+            return processarTrechosPedido(sessaoId, List.of(fraseComNome), catalogo, subtotalAnterior);
         }
 
         String textoPreparado = converterNumerosPorExtenso(normalizar(mensagemOriginal));
@@ -905,17 +963,19 @@ public class VideiraBotService {
             return Optional.empty();
         }
 
-        return processarTrechosPedido(sessaoId, trechosComQuantidade, catalogo);
+        return processarTrechosPedido(sessaoId, trechosComQuantidade, catalogo, subtotalAnterior);
     }
 
     private Optional<BotConversaResponse> processarTrechosPedido(
             String sessaoId,
             List<String> trechosNorm,
-            List<ProdutoBotDTO> catalogo
+            List<ProdutoBotDTO> catalogo,
+            BigDecimal subtotalAnterior
     ) {
         List<ItemCarrinhoBotDTO> adicionados = new ArrayList<>();
         List<String> linhasConfirmacao = new ArrayList<>();
         List<String> avisos = new ArrayList<>();
+        BigDecimal valorEstimadoAdicionado = BigDecimal.ZERO;
 
         for (String trecho : trechosNorm) {
             Matcher m = PADRAO_ITEM_PEDIDO.matcher(trecho);
@@ -966,6 +1026,13 @@ public class VideiraBotService {
                     quantidadeFinal = gramasPedidas;
                     textoQtd = quantidadeFinal + "g";
                 }
+
+                if (produto.preco() != null) {
+                    BigDecimal estimado = produto.preco()
+                            .divide(BigDecimal.valueOf(1000), 4, RoundingMode.HALF_UP)
+                            .multiply(BigDecimal.valueOf(quantidadeFinal));
+                    valorEstimadoAdicionado = valorEstimadoAdicionado.add(estimado);
+                }
             } else {
                 int unidPedidas = Math.max(1, (int) Math.round(valorQtd));
                 if (unidPedidas > estoqueDisponivel) {
@@ -974,6 +1041,12 @@ public class VideiraBotService {
                 } else {
                     quantidadeFinal = unidPedidas;
                     textoQtd = quantidadeFinal + " un.";
+                }
+
+                if (produto.preco() != null) {
+                    BigDecimal estimado = produto.preco()
+                            .multiply(BigDecimal.valueOf(quantidadeFinal));
+                    valorEstimadoAdicionado = valorEstimadoAdicionado.add(estimado);
                 }
             }
 
@@ -987,12 +1060,15 @@ public class VideiraBotService {
             return Optional.empty();
         }
 
+        List<ProdutoBotDTO> sugestoesCrossSell = List.of();
+
         if (!adicionados.isEmpty()) {
             List<ProdutoBotDTO> produtosAdicionados = adicionados.stream()
                     .map(ItemCarrinhoBotDTO::produto)
                     .toList();
             contextoProdutosPorSessao.put(sessaoId, produtosAdicionados);
             registrarMostrados(sessaoId, produtosAdicionados);
+            sugestoesCrossSell = buscarSugestoesCrossSell(produtosAdicionados, catalogo, 2);
         }
 
         StringBuilder sb = new StringBuilder();
@@ -1003,9 +1079,73 @@ public class VideiraBotService {
             if (!sb.isEmpty()) sb.append("\n\n");
             sb.append(String.join("\n", avisos));
         }
+
+        if (!adicionados.isEmpty()) {
+            BigDecimal totalAcumulado = subtotalAnterior.add(valorEstimadoAdicionado);
+            BigDecimal restante = PEDIDO_MINIMO_LOJA.subtract(totalAcumulado);
+            if (restante.compareTo(BigDecimal.ZERO) > 0) {
+                String faltaStr = String.format(Locale.forLanguageTag("pt-BR"), "R$ %.2f", restante);
+                sb.append("\n\n💡 **Pedido mínimo:** ainda faltam **").append(faltaStr)
+                        .append("** para atingir o mínimo de **R$ 10,00**.");
+            }
+        }
+
+        if (!sugestoesCrossSell.isEmpty()) {
+            sb.append("\n\n🌿 **Combina bem com o seu pedido:** ")
+                    .append(formatarListaNomes(sugestoesCrossSell))
+                    .append(". Quer adicionar algum?");
+        }
+
         sb.append("\n\nSe quiser conferir tudo, digite **\"ver meu pedido\"** ou clique abaixo para finalizar.");
 
-        return Optional.of(new BotConversaResponse(sb.toString(), List.of(), adicionados));
+        return Optional.of(new BotConversaResponse(sb.toString(), sugestoesCrossSell, adicionados));
+    }
+
+    private List<ProdutoBotDTO> buscarSugestoesCrossSell(
+            List<ProdutoBotDTO> produtosBase,
+            List<ProdutoBotDTO> catalogo,
+            int limite
+    ) {
+        if (produtosBase == null || produtosBase.isEmpty() || catalogo == null || catalogo.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> idsBase = produtosBase.stream()
+                .map(ProdutoBotDTO::id)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        List<String> alvosSugestao = new ArrayList<>();
+        for (ProdutoBotDTO base : produtosBase) {
+            String combinado = normalizar(Objects.toString(base.nome(), "") + " " + Objects.toString(base.categoriaNome(), ""));
+            for (Map.Entry<String, List<String>> entry : DICAS_CROSS_SELL.entrySet()) {
+                if (combinado.contains(entry.getKey())) {
+                    alvosSugestao.addAll(entry.getValue());
+                }
+            }
+        }
+
+        List<ProdutoBotDTO> disponiveis = catalogo.stream()
+                .filter(p -> p.id() != null && !idsBase.contains(p.id()))
+                .filter(p -> p.estoque() == null || p.estoque() > 0)
+                .toList();
+
+        if (disponiveis.isEmpty()) return List.of();
+
+        if (!alvosSugestao.isEmpty()) {
+            List<ProdutoBotDTO> casados = disponiveis.stream()
+                    .filter(p -> {
+                        String alvoProd = normalizar(Objects.toString(p.nome(), "") + " " + Objects.toString(p.categoriaNome(), ""));
+                        return alvosSugestao.stream().anyMatch(alvoProd::contains);
+                    })
+                    .limit(limite)
+                    .toList();
+            if (!casados.isEmpty()) {
+                return casados;
+            }
+        }
+
+        return disponiveis.stream().limit(limite).toList();
     }
 
     private String limparVerbosIniciaisPedido(String norm) {
@@ -1020,7 +1160,8 @@ public class VideiraBotService {
             String mensagemNorm,
             List<ProdutoBotDTO> emContexto,
             Set<Long> jaMostrados,
-            boolean pediuOutro
+            boolean pediuOutro,
+            List<ProdutoBotDTO> catalogo
     ) {
         if (pediuOutro) {
             List<ProdutoBotDTO> restantes = emContexto.stream()
@@ -1028,7 +1169,7 @@ public class VideiraBotService {
                     .toList();
             if (!restantes.isEmpty()) {
                 registrarMostrados(sessaoId, restantes);
-                return Optional.of(montarRespostaDetalheProduto(restantes.get(0), restantes));
+                return Optional.of(montarRespostaDetalheProduto(restantes.get(0), restantes, catalogo));
             }
             return Optional.empty();
         }
@@ -1037,12 +1178,12 @@ public class VideiraBotService {
         if (!escolhidosPorNome.isEmpty()) {
             contextoProdutosPorSessao.put(sessaoId, escolhidosPorNome);
             registrarMostrados(sessaoId, escolhidosPorNome);
-            return Optional.of(montarRespostaDetalheProduto(escolhidosPorNome.get(0), escolhidosPorNome));
+            return Optional.of(montarRespostaDetalheProduto(escolhidosPorNome.get(0), escolhidosPorNome, catalogo));
         }
 
         if (emContexto.size() == 1 && ehPerguntaSobreItemAtual(mensagemNorm)) {
             ProdutoBotDTO atual = emContexto.get(0);
-            return Optional.of(montarRespostaDetalheProduto(atual, List.of(atual)));
+            return Optional.of(montarRespostaDetalheProduto(atual, List.of(atual), catalogo));
         }
 
         if (mensagemNorm.contains("mais barato") || mensagemNorm.contains("mais em conta") || mensagemNorm.contains("menor preco")) {
@@ -1051,7 +1192,7 @@ public class VideiraBotService {
                     .min(Comparator.comparing(ProdutoBotDTO::preco))
                     .orElse(emContexto.get(0));
             contextoProdutosPorSessao.put(sessaoId, List.of(maisBarato));
-            return Optional.of(montarRespostaDetalheProduto(maisBarato, List.of(maisBarato)));
+            return Optional.of(montarRespostaDetalheProduto(maisBarato, List.of(maisBarato), catalogo));
         }
 
         if (mensagemNorm.contains("mais caro") || mensagemNorm.contains("maior preco")) {
@@ -1060,7 +1201,7 @@ public class VideiraBotService {
                     .max(Comparator.comparing(ProdutoBotDTO::preco))
                     .orElse(emContexto.get(0));
             contextoProdutosPorSessao.put(sessaoId, List.of(maisCaro));
-            return Optional.of(montarRespostaDetalheProduto(maisCaro, List.of(maisCaro)));
+            return Optional.of(montarRespostaDetalheProduto(maisCaro, List.of(maisCaro), catalogo));
         }
 
         if (pareceContraPerguntaDeFiltro(mensagemNorm)) {
@@ -1076,7 +1217,7 @@ public class VideiraBotService {
                             );
                             int pontos = 0;
                             for (String termo : termosFiltro) {
-                                if (contemPalavraInteira(alvo, termo)) {
+                                if (contemPalavraInteira(alvo, termo) || correspondeAproximado(alvo, termo)) {
                                     pontos += 5;
                                 } else if (alvo.contains(termo)) {
                                     pontos += 2;
@@ -1092,7 +1233,7 @@ public class VideiraBotService {
                 if (!filtrados.isEmpty()) {
                     contextoProdutosPorSessao.put(sessaoId, filtrados);
                     registrarMostrados(sessaoId, filtrados);
-                    return Optional.of(montarRespostaDetalheProduto(filtrados.get(0), filtrados));
+                    return Optional.of(montarRespostaDetalheProduto(filtrados.get(0), filtrados, catalogo));
                 }
             }
         }
@@ -1100,17 +1241,26 @@ public class VideiraBotService {
         return Optional.empty();
     }
 
-    private BotConversaResponse montarRespostaDetalheProduto(ProdutoBotDTO principal, List<ProdutoBotDTO> cards) {
+    private BotConversaResponse montarRespostaDetalheProduto(
+            ProdutoBotDTO principal,
+            List<ProdutoBotDTO> cards,
+            List<ProdutoBotDTO> catalogo
+    ) {
         String desc = catalogoIaService.obterDescricaoProduto(principal.id());
         String precoStr = principal.preco() != null
                 ? String.format(Locale.forLanguageTag("pt-BR"), " (R$ %.2f)", principal.preco())
                 : "";
 
-        String texto = (desc != null && !desc.isBlank())
+        String baseTexto = (desc != null && !desc.isBlank())
                 ? "**" + principal.nome() + "**" + precoStr + ": " + desc
                 : "Aqui está **" + principal.nome() + "**" + precoStr + ". Toque em \"+ Adicionar\" ou diga a quantidade que deseja:";
 
-        return new BotConversaResponse(texto, cards);
+        List<ProdutoBotDTO> crossSell = buscarSugestoesCrossSell(List.of(principal), catalogo, 2);
+        if (!crossSell.isEmpty()) {
+            baseTexto += "\n\n💡 **Costuma combinar com:** " + formatarListaNomes(crossSell) + ".";
+        }
+
+        return new BotConversaResponse(baseTexto, cards);
     }
 
     private void registrarPendenteSeRelevante(String mensagemOriginal, String mensagemNorm) {
@@ -1197,6 +1347,8 @@ public class VideiraBotService {
                             pontos += 10;
                         } else if (contemPalavraInteira(nomeNorm, termo)) {
                             pontos += termo.length() >= 4 ? 7 : 3;
+                        } else if (correspondeAproximado(nomeNorm, termo)) {
+                            pontos += 7;
                         }
                     }
                     return Map.entry(p, pontos);
@@ -1220,7 +1372,7 @@ public class VideiraBotService {
                     String alvo = normalizar(Objects.toString(p.categoriaNome(), "") + " " + Objects.toString(desc, ""));
                     int pontos = 0;
                     for (String termo : termos) {
-                        if (contemPalavraInteira(alvo, termo)) {
+                        if (contemPalavraInteira(alvo, termo) || correspondeAproximado(alvo, termo)) {
                             pontos += 4;
                         }
                     }
@@ -1231,6 +1383,62 @@ public class VideiraBotService {
                 .limit(limite)
                 .map(Map.Entry::getKey)
                 .toList();
+    }
+
+    // =========================================================================
+    // TOLERÂNCIA A ERROS LEVES DE DIGITAÇÃO (DISTÂNCIA DE LEVENSHTEIN)
+    // =========================================================================
+    private boolean correspondeAproximado(String textoAlvo, String termo) {
+        if (textoAlvo == null || termo == null || termo.length() < 4 || textoAlvo.isBlank()) {
+            return false;
+        }
+        int maxDist = termo.length() >= 5 ? 2 : 1;
+
+        for (String palavra : textoAlvo.split("\\s+")) {
+            if (palavra.length() < 4) continue;
+
+            if (termo.length() >= 5 && palavra.length() >= 5) {
+                int prefixoComum = 0;
+                int minLen = Math.min(palavra.length(), termo.length());
+                while (prefixoComum < minLen && palavra.charAt(prefixoComum) == termo.charAt(prefixoComum)) {
+                    prefixoComum++;
+                }
+                if (prefixoComum >= 4 && Math.abs(palavra.length() - termo.length()) <= 2) {
+                    return true;
+                }
+            }
+
+            if (Math.abs(palavra.length() - termo.length()) > maxDist) continue;
+            if (distanciaLevenshtein(palavra, termo) <= maxDist) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int distanciaLevenshtein(String a, String b) {
+        int[] anterior = new int[b.length() + 1];
+        int[] atual = new int[b.length() + 1];
+
+        for (int j = 0; j <= b.length(); j++) {
+            anterior[j] = j;
+        }
+
+        for (int i = 1; i <= a.length(); i++) {
+            atual[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int custo = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                atual[j] = Math.min(
+                        Math.min(atual[j - 1] + 1, anterior[j] + 1),
+                        anterior[j - 1] + custo
+                );
+            }
+            int[] temp = anterior;
+            anterior = atual;
+            atual = temp;
+        }
+
+        return anterior[b.length()];
     }
 
     private List<ProdutoBotDTO> atualizarProdutosDoContexto(List<ProdutoBotDTO> antigos, List<ProdutoBotDTO> catalogoAtual) {
