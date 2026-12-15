@@ -4,6 +4,7 @@ import com.api.entity.Cliente;
 import com.api.entity.Usuario;
 import com.api.repository.UsuarioRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,6 +23,7 @@ public class ClientePerfilController {
     private UsuarioRepository usuarioRepository;
 
     @GetMapping
+    @CacheEvict(value = "vitrineCache", allEntries = true)
     public ResponseEntity<?> obterPerfilLogado(Principal principal) {
         // 'principal.getName()' geralmente retorna o login (WhatsApp) autenticado via JWT
         String login = principal.getName();
