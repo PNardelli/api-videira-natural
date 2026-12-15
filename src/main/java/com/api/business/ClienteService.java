@@ -10,6 +10,7 @@ import com.api.repository.ClienteRepository;
 import com.api.repository.UsuarioRepository;
 import com.api.uteis.Util;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -105,6 +106,7 @@ public class ClienteService {
         clienteRepository.save(cliente);
     }
 
+    @CacheEvict(value = "vitrineCache", allEntries = true)
     public Cliente atualizarCliente(Long id, Cliente clienteAtualizado) {
         String whatsappLimpo = limparMascara(clienteAtualizado.getWhatsapp());
 
