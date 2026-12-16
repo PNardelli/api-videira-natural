@@ -72,4 +72,10 @@ public class Pedido {
     private Boolean pagoLoja = false;
 
     private String ifoodOrderId;
+
+    //ID de retorno para motoboy do IFOOD.
+    private String quoteId;
+
+    @Column(name = "observacao", length = 500)
+    private String observacao;
 }
