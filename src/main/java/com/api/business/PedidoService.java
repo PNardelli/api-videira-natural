@@ -160,6 +160,7 @@ public class PedidoService {
                 p.getValorFrete(),
                 p.getLinkPagamento(),
                 p.getObservacao(),
+                p.getQuoteId(),
                 p.getCanalVenda() != null ? p.getCanalVenda().name() : null,
                 p.getTipoEntrega() != null ? p.getTipoEntrega().toString() : null,
                 p.getFormaPagamento() != null ? p.getFormaPagamento().toString() : null,
@@ -194,6 +195,7 @@ public class PedidoService {
                 p.getFormaPagamento() != null ? p.getFormaPagamento().name() : null,
                 p.getEtapa() != null ? p.getEtapa().name() : null,
                 p.getObservacao(),
+                p.getQuoteId(),
                 p.getDataHora(),
                 p.getItens() == null ? new ArrayList<>() : p.getItens().stream().map(i -> {
                     String nomeItem = (i.getProdutoFornecedor() != null && i.getProdutoFornecedor().getProduto() != null)
@@ -327,6 +329,8 @@ public class PedidoService {
 
         // Validação segura para evitar NullPointerException se o cliente ou o cep forem nulos
         String cep = (request.getCliente() != null) ? request.getCliente().cep() : null;
+        String obs = request.getObservacao();
+        String quoteId = request.getQuoteId();
 
         if (cep != null && !cep.trim().isEmpty()) {
             pedido.setLogradouro(request.getCliente().logradouro());
@@ -345,11 +349,12 @@ public class PedidoService {
             pedido.setCanalVenda(TipoVenda.valueOf(request.getCanalVenda()));
             pedido.setTipoEntrega(request.getTipoEntrega());
             pedido.setCodigoCupom(request.getCodigoCupom());
-            pedido.setObservacao(!request.getObservacao().isBlank() || !request.getObservacao().isEmpty() ? request.getObservacao() : null);
+            pedido.setObservacao((obs != null && !obs.isBlank()) ? obs.trim() : "S/ Observação");
+            pedido.setQuoteId((quoteId != null && !quoteId.isBlank()) ? quoteId.trim() : "S/ Ifood Parceiro");
 
             if (request.getFormaPagamento() != null && !request.getFormaPagamento().isBlank()) {
                 pedido.setFormaPagamento(FormaPagamento.valueOf(request.getFormaPagamento().trim().toUpperCase()));
-                }
+            }
 
             return pedido;
     }

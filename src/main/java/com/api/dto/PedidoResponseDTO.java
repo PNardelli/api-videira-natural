@@ -28,6 +28,7 @@ public record PedidoResponseDTO(
         String formaPagamento,
         String etapa,
         String observacao,
+        String quoteId,
         LocalDateTime dataHora,
         List<ItemPedido> itens
 ) {}
