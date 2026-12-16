@@ -159,6 +159,7 @@ public class PedidoService {
                 p.getTotalFinal(),
                 p.getValorFrete(),
                 p.getLinkPagamento(),
+                p.getObservacao(),
                 p.getCanalVenda() != null ? p.getCanalVenda().name() : null,
                 p.getTipoEntrega() != null ? p.getTipoEntrega().toString() : null,
                 p.getFormaPagamento() != null ? p.getFormaPagamento().toString() : null,
@@ -192,6 +193,7 @@ public class PedidoService {
                 p.getTipoEntrega() != null ? p.getTipoEntrega().name() : null,
                 p.getFormaPagamento() != null ? p.getFormaPagamento().name() : null,
                 p.getEtapa() != null ? p.getEtapa().name() : null,
+                p.getObservacao(),
                 p.getDataHora(),
                 p.getItens() == null ? new ArrayList<>() : p.getItens().stream().map(i -> {
                     String nomeItem = (i.getProdutoFornecedor() != null && i.getProdutoFornecedor().getProduto() != null)
@@ -343,6 +345,7 @@ public class PedidoService {
             pedido.setCanalVenda(TipoVenda.valueOf(request.getCanalVenda()));
             pedido.setTipoEntrega(request.getTipoEntrega());
             pedido.setCodigoCupom(request.getCodigoCupom());
+            pedido.setObservacao(!request.getObservacao().isBlank() || !request.getObservacao().isEmpty() ? request.getObservacao() : null);
 
             if (request.getFormaPagamento() != null && !request.getFormaPagamento().isBlank()) {
                 pedido.setFormaPagamento(FormaPagamento.valueOf(request.getFormaPagamento().trim().toUpperCase()));

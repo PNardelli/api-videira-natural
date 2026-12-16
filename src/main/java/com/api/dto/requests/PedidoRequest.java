@@ -36,5 +36,7 @@ public class PedidoRequest {
     private String ifoodOrderId;
     //IFOOD
     private BigDecimal taxaEntrega;
+
+    private String observacao;
 }
 
