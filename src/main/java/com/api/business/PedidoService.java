@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.UnsupportedEncodingException;
 import java.math.BigDecimal;
@@ -161,6 +162,7 @@ public class PedidoService {
                 p.getLinkPagamento(),
                 p.getObservacao(),
                 p.getQuoteId(),
+                p.getTrackingUrl(),
                 p.getCanalVenda() != null ? p.getCanalVenda().name() : null,
                 p.getTipoEntrega() != null ? p.getTipoEntrega().toString() : null,
                 p.getFormaPagamento() != null ? p.getFormaPagamento().toString() : null,
@@ -196,6 +198,7 @@ public class PedidoService {
                 p.getEtapa() != null ? p.getEtapa().name() : null,
                 p.getObservacao(),
                 p.getQuoteId(),
+                p.getTrackingUrl(),
                 p.getDataHora(),
                 p.getItens() == null ? new ArrayList<>() : p.getItens().stream().map(i -> {
                     String nomeItem = (i.getProdutoFornecedor() != null && i.getProdutoFornecedor().getProduto() != null)
@@ -288,6 +291,16 @@ public class PedidoService {
         processarItensEFracionarLotes(pedidoCriado, request.getItens());
 
         return pedidoCriado;
+    }
+
+    public void vincularMotoboy(Long pedidoId, Long motoboyId) {
+        Pedido pedido = pedidoRepository.findById(pedidoId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado"));
+
+        // Se a entidade Pedido guarda o ID direto (Long motoboyId):
+        pedido.setMotoboyId(motoboyId);
+
+        pedidoRepository.save(pedido);
     }
 
     /*
