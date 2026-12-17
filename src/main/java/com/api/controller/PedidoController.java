@@ -119,4 +119,24 @@ public class PedidoController {
             ));
         }
     }
+
+    @PutMapping("/{id}/motoboy")
+    public ResponseEntity<?> vincularMotoboy(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> body
+    ) {
+        if (body == null || body.get("motoboyId") == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Informe o motoboyId."));
+        }
+
+        Long motoboyId = Long.valueOf(body.get("motoboyId").toString());
+        pedidoService.vincularMotoboy(id, motoboyId);
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Motoboy vinculado com sucesso!",
+                "pedidoId", id,
+                "motoboyId", motoboyId
+        ));
+    }
 }

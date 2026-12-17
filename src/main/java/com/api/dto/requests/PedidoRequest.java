@@ -34,6 +34,10 @@ public class PedidoRequest {
     private String codigoCupom;
 
     private String ifoodOrderId;
+
+    //ID DA ENTREGA PARCEIRA IFOOD.
+    private String quoteId;
+
     //IFOOD
     private BigDecimal taxaEntrega;
 

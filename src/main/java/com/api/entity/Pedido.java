@@ -76,6 +76,11 @@ public class Pedido {
     //ID de retorno para motoboy do IFOOD.
     private String quoteId;
 
+    private String trackingUrl;
+
+    @Column(name = "motoboy_id")
+    private Long motoboyId;
+
     @Column(name = "observacao", length = 500)
     private String observacao;
 }

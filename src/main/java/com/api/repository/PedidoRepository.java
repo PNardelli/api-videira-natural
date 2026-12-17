@@ -20,4 +20,9 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
 
     Optional<Pedido> findByIfoodOrderId(String ifoodOrderId);
 
+    List<Pedido> findByMotoboyIdOrderByDataHoraDesc(Long motoboyId);
+
+    @Query("SELECT DISTINCT p FROM Pedido p LEFT JOIN FETCH p.itens WHERE p.motoboyId = :motoboyId ORDER BY p.dataHora DESC")
+    List<Pedido> buscarPedidosDoMotoboyComItens(@Param("motoboyId") Long motoboyId);
+
 }
