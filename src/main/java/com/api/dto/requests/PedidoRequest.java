@@ -42,5 +42,6 @@ public class PedidoRequest {
     private BigDecimal taxaEntrega;
 
     private String observacao;
+    private Double distanciaKm;
 }
 

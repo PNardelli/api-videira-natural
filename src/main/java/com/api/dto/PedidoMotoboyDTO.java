@@ -9,6 +9,7 @@ public record PedidoMotoboyDTO(
         LocalDateTime dataHora,
         String cliente,
         BigDecimal valorFrete,
+        Double distanciaKm,
         String tipoEntrega,
         String logradouro,
         String numero,

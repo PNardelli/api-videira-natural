@@ -9,5 +9,6 @@ public record MotoboyHistoricoItemDTO(
         String status,
         String endereco,
         LocalDateTime dataHora,
-        BigDecimal valorFrete
+        BigDecimal valorFrete,
+        Double distanciaKm
 ) {}
