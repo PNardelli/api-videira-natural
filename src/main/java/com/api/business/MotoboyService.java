@@ -60,7 +60,8 @@ public class MotoboyService {
                         p.getEtapa() != null ? p.getEtapa().name() : "ENTREGUE",
                         formatarEndereco(p),
                         p.getDataHora(),
-                        p.getValorFrete()
+                        p.getValorFrete(),
+                        p.getDistanciaKm()
                 ))
                 .toList();
     }
@@ -127,6 +128,7 @@ public class MotoboyService {
                         p.getDataHora(),
                         p.getClienteNome(),
                         p.getValorFrete(),
+                        p.getDistanciaKm(),
                         p.getTipoEntrega().toString(),
                         p.getLogradouro(),
                         p.getNumero(),

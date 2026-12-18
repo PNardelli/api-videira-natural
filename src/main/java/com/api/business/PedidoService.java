@@ -1,6 +1,7 @@
 package com.api.business;
 
 import com.api.apiExterno.mercadoPago.MercadoPagoService;
+import com.api.dto.FreteResponseDTO;
 import com.api.dto.PedidoResponseDTO;
 import com.api.dto.requests.ItemCarrinhoRequest;
 import com.api.dto.requests.PedidoRequest;
@@ -331,8 +332,8 @@ public class PedidoService {
         String temCep = request.getCliente().cep();
 
             if (request.getTipoEntrega().equals(TipoEntrega.DELIVERY) && !request.isFreteGratis() && !tipoVenda.equals(TipoVenda.APP)){
-                BigDecimal valorFrete = freteService.calcularFreteParaCliente(request.getCliente(), TipoVenda.ONLINE);
-                pedido.setValorFrete(valorFrete);
+                FreteResponseDTO responseDTO = freteService.calcularFreteParaCliente(request.getCliente(), TipoVenda.ONLINE);
+                pedido.setValorFrete(responseDTO.valorFrete());
             } else if (tipoVenda.equals(TipoVenda.APP)) {
                 pedido.setValorFrete(request.getAcrescimo());
             }
@@ -364,6 +365,7 @@ public class PedidoService {
             pedido.setCodigoCupom(request.getCodigoCupom());
             pedido.setObservacao((obs != null && !obs.isBlank()) ? obs.trim() : "S/ Observação");
             pedido.setQuoteId((quoteId != null && !quoteId.isBlank()) ? quoteId.trim() : "S/ Ifood Parceiro");
+            pedido.setDistanciaKm(request.getDistanciaKm() != null ? request.getDistanciaKm() : 0);
 
             if (request.getFormaPagamento() != null && !request.getFormaPagamento().isBlank()) {
                 pedido.setFormaPagamento(FormaPagamento.valueOf(request.getFormaPagamento().trim().toUpperCase()));

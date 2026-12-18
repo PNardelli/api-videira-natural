@@ -1,9 +1,12 @@
 
 package com.api.controller.mobile;
 
+import com.api.apiExterno.ifood.business.IfoodEntregaParceiraService;
 import com.api.business.ConfiguracaoFreteService;
 import com.api.business.EstoqueService;
 import com.api.dto.ClientePdvDTO;
+import com.api.dto.CotacaoIfoodDTO;
+import com.api.dto.FreteResponseDTO;
 import com.api.dto.requests.PedidoRequest;
 import com.api.eNum.TipoVenda;
 import com.api.entity.Categoria;
@@ -40,6 +43,9 @@ public class LojaVirtualController {
 
     @Autowired
     private PromocaoRepository promocaoRepository;
+
+    @Autowired
+    private IfoodEntregaParceiraService ifoodEntregaParceiraService;
 
     @GetMapping("/home")
     @Cacheable("vitrineCache")
@@ -80,14 +86,14 @@ public class LojaVirtualController {
                         map.put("sub",
                                 produto.getUnidadeMedida() != null
                                         ? produto.getUnidadeMedida().toString()
-                                        : "50g");
+                                        : "25g");
 
                     } else {
                         map.put("id", pf.getId());
                         map.put("nome", "Produto");
                         map.put("categoriaId", null);
                         map.put("categoriaNome", "Geral");
-                        map.put("sub", "50g");
+                        map.put("sub", "25g");
                     }
 
                     boolean emPromocao = Boolean.TRUE.equals(pf.getEmPromocao())
@@ -146,9 +152,9 @@ public class LojaVirtualController {
     }
 
     @PostMapping("/calcular-frete")
-    public BigDecimal calcularFrete(@RequestBody ClientePdvDTO cliente) throws UnsupportedEncodingException {
-        BigDecimal frete = freteService.calcularFreteParaCliente(cliente, TipoVenda.APP);
-        return frete;
+    public FreteResponseDTO calcularFrete(@RequestBody ClientePdvDTO cliente) throws UnsupportedEncodingException {
+        return freteService.calcularFreteParaCliente(cliente, TipoVenda.APP);
+        //CotacaoIfoodDTO cotacaoIfoodDTO = ifoodEntregaParceiraService.cotarFretePorEndereco(cliente);
     }
 
     @GetMapping("/limpar-cache")

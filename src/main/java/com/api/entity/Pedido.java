@@ -45,6 +45,7 @@ public class Pedido {
     private BigDecimal desconto;
     private BigDecimal totalFinal;
     private BigDecimal valorFrete;
+    private Double distanciaKm;
 
     @Enumerated(EnumType.STRING)
     private TipoVenda canalVenda;

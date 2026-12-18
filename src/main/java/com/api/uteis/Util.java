@@ -1,35 +1,39 @@
 package com.api.uteis;
 
 import com.api.dto.MovimentacaoDTO;
-import com.api.eNum.TipoMovimentacao;
 import com.api.entity.Endereco;
-import com.api.entity.MovimentacaoEstoque;
 import com.api.entity.ProdutoFornecedor;
-import lombok.AllArgsConstructor;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
-
-import java.time.LocalDateTime;
 
 @Service
 public class Util {
 
-    public RestTemplate restTemplate(){
-        return new RestTemplate();
+    private final RestTemplate restTemplate;
+
+    public Util() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3000); // 3s para conectar
+        factory.setReadTimeout(4000);    // 4s para aguardar resposta
+        this.restTemplate = new RestTemplate(factory);
     }
 
+    public RestTemplate restTemplate() {
+        return this.restTemplate;
+    }
 
-    public Endereco formatarEndereco(Endereco endereco){
-      endereco.setLocalidade(endereco.getLocalidade().trim().toUpperCase());
-      endereco.setLogradouro(endereco.getLogradouro().trim().toUpperCase());
-      endereco.setEstado(endereco.getEstado().trim().toUpperCase());
-      endereco.setBairro(endereco.getBairro().trim().toUpperCase());
-      endereco.setComplemento(endereco.getComplemento().trim().toUpperCase());
+    public Endereco formatarEndereco(Endereco endereco) {
+        endereco.setLocalidade(endereco.getLocalidade().trim().toUpperCase());
+        endereco.setLogradouro(endereco.getLogradouro().trim().toUpperCase());
+        endereco.setEstado(endereco.getEstado().trim().toUpperCase());
+        endereco.setBairro(endereco.getBairro().trim().toUpperCase());
+        endereco.setComplemento(endereco.getComplemento().trim().toUpperCase());
 
         return endereco;
-    };
+    }
 
-    public MovimentacaoDTO montarRegistroHistorico(ProdutoFornecedor registro){
+    public MovimentacaoDTO montarRegistroHistorico(ProdutoFornecedor registro) {
         MovimentacaoDTO movimentacaoEstoque = new MovimentacaoDTO();
 
         movimentacaoEstoque.setFornecedorId(registro.getFornecedor().getId());
@@ -45,5 +49,4 @@ public class Util {
 
         return movimentacaoEstoque;
     }
-
 }
