@@ -44,9 +44,6 @@ public class LojaVirtualController {
     @Autowired
     private PromocaoRepository promocaoRepository;
 
-    @Autowired
-    private IfoodEntregaParceiraService ifoodEntregaParceiraService;
-
     @GetMapping("/home")
     @Cacheable("vitrineCache")
     public ResponseEntity<Map<String, Object>> obterVitrine() {
