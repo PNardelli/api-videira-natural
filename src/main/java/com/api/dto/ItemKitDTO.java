@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 
+//FEITO PARA PROMOÇÃO
 @Data
 public class ItemKitDTO {
     private Long produtoId;

@@ -3,15 +3,11 @@ package com.api.controller.mobile;
 
 import com.api.apiExterno.ifood.business.IfoodEntregaParceiraService;
 import com.api.business.ConfiguracaoFreteService;
-import com.api.business.EstoqueService;
 import com.api.dto.ClientePdvDTO;
-import com.api.dto.CotacaoIfoodDTO;
 import com.api.dto.FreteResponseDTO;
-import com.api.dto.requests.PedidoRequest;
 import com.api.eNum.TipoVenda;
 import com.api.entity.Categoria;
 import com.api.entity.ProdutoFornecedor;
-import com.api.entity.Promocao;
 import com.api.repository.CategoriaRepository;
 import com.api.repository.ProdutoFornecedorRepository;
 import com.api.repository.PromocaoRepository;

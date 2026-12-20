@@ -2,6 +2,7 @@ package com.api.business;
 
 import com.api.apiExterno.mercadoPago.MercadoPagoService;
 import com.api.dto.FreteResponseDTO;
+import com.api.dto.ItemPedidoResponseDTO;
 import com.api.dto.PedidoResponseDTO;
 import com.api.dto.requests.ItemCarrinhoRequest;
 import com.api.dto.requests.PedidoRequest;
@@ -9,11 +10,9 @@ import com.api.eNum.*;
 import com.api.entity.ItemPedido;
 import com.api.entity.Pedido;
 import com.api.entity.ProdutoFornecedor;
-import com.api.entity.Venda;
 import com.api.repository.ItemPedidoRepository;
 import com.api.repository.PedidoRepository;
 import com.api.repository.ProdutoFornecedorRepository;
-import org.apache.commons.lang3.ObjectUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
@@ -24,7 +23,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.UnsupportedEncodingException;
 import java.math.BigDecimal;
-import java.text.Format;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -56,16 +54,13 @@ public class PedidoService {
     @Autowired
     private PushNotificationService notificationService;
 
-
     final static String VITA = "51160-070 / 245";
     final static String LUAR_DO_PARQUE = "51160-070 / 245";
     final static String MIRANTE = "51160-070 / 245";
 
-
     @Transactional
     @CacheEvict(value = "vitrineCache", allEntries = true)
     public ResponseEntity<?> criarPedidoPDV(PedidoRequest request) {
-
         Pedido pedidoSalvo = criarPedidoInterno(request);
         return ResponseEntity.ok(pedidoSalvo);
     }
@@ -85,10 +80,12 @@ public class PedidoService {
             pedido.setProduto(montarDescricaoProdutos(request.getItens()));
 
             // 3. Salvar pedido
-            if (FormaPagamento.PAGAR_NA_LOJA.equals(pedido.getFormaPagamento())){
+            if (FormaPagamento.PAGAR_NA_LOJA.equals(pedido.getFormaPagamento())) {
                 pedido.setEtapa(StatusPedido.EM_PREPARACAO);
                 pedido.setPagoLoja(true);
-            }else {pedido.setEtapa(StatusPedido.CRIADO);}
+            } else {
+                pedido.setEtapa(StatusPedido.CRIADO);
+            }
 
             Pedido pedidoCriado = pedidoRepository.save(pedido);
 
@@ -100,16 +97,14 @@ public class PedidoService {
                         request.getItens()
                 );
 
-               pedidoCriado.setLinkPagamento(linkReal);
+                pedidoCriado.setLinkPagamento(linkReal);
 
                 pedidoRepository.save(pedidoCriado);
                 notificationService.notificarEtapaPedido(pedido);
 
-
                 // 4. Retornar pedido criado
                 return pedidoCriado;
-
-            }catch (Exception e){
+            } catch (Exception e) {
                 throw new RuntimeException("Erro ao criar Link de pagamento: " + e.getMessage(), e);
             }
 
@@ -119,11 +114,11 @@ public class PedidoService {
     }
 
     @Transactional
-    public  ResponseEntity<?> efetuarVendaReservado(Pedido pedido){
+    public ResponseEntity<?> efetuarVendaReservado(Pedido pedido) {
         return ResponseEntity.ok(vendaService.finalizarVendaPedido(pedido));
     }
 
-    public ResponseEntity<Void> cancelarPedido(Pedido pedido){
+    public ResponseEntity<Void> cancelarPedido(Pedido pedido) {
         estoqueService.cancelarResevaPedido(pedido.getId());
         notificationService.notificarEtapaPedido(pedido);
 
@@ -131,53 +126,11 @@ public class PedidoService {
     }
 
     public PedidoResponseDTO toResponseDTO(Pedido p) {
-        List<ItemPedido> itensMapeados = (p.getItens() == null)
-                ? new ArrayList<>()
-                : p.getItens().stream().map(i -> {
-            String nomeItem = (i.getProdutoFornecedor() != null && i.getProdutoFornecedor().getProduto() != null)
-                    ? i.getProdutoFornecedor().getProduto().getNome()
-                    : i.getNomeProduto();
-            return new ItemPedido(
-                    i.getId(),
-                    nomeItem,
-                    i.getQuantidade(),
-                    i.getPrecoUnitario()
-            );
-        }).collect(Collectors.toList());
+        List<ItemPedidoResponseDTO> itensMapeados = (p.getItens() == null)
+                ? List.of()
+                : p.getItens().stream().map(this::mapearItemPedidoDTO).collect(Collectors.toList());
 
         return new PedidoResponseDTO(
-                p.getId(),
-                p.getClienteId(),
-                p.getClienteNome(),
-                p.getWhatsapp(),
-                p.getProduto(),
-                p.getLogradouro(),
-                p.getNumero(),
-                p.getComplemento(),
-                p.getBairro(),
-                p.getCep(),
-                p.getSubtotal(),
-                p.getDesconto(),
-                p.getTotalFinal(),
-                p.getValorFrete(),
-                p.getLinkPagamento(),
-                p.getObservacao(),
-                p.getQuoteId(),
-                p.getTrackingUrl(),
-                p.getCanalVenda() != null ? p.getCanalVenda().name() : null,
-                p.getTipoEntrega() != null ? p.getTipoEntrega().toString() : null,
-                p.getFormaPagamento() != null ? p.getFormaPagamento().toString() : null,
-                p.getEtapa() != null ? p.getEtapa().toString() : null,
-                p.getDataHora(),
-                itensMapeados
-        );
-    }
-
-    @Transactional(readOnly = true)
-    public List<PedidoResponseDTO> listarPedidosRecentes(LocalDateTime data) {
-        List<Pedido> pedidos = pedidoRepository.findRecentesComItens(data);
-
-        return pedidos.stream().map(p -> new PedidoResponseDTO(
                 p.getId(),
                 p.getClienteId(),
                 p.getClienteNome(),
@@ -201,18 +154,61 @@ public class PedidoService {
                 p.getQuoteId(),
                 p.getTrackingUrl(),
                 p.getDataHora(),
-                p.getItens() == null ? new ArrayList<>() : p.getItens().stream().map(i -> {
-                    String nomeItem = (i.getProdutoFornecedor() != null && i.getProdutoFornecedor().getProduto() != null)
-                            ? i.getProdutoFornecedor().getProduto().getNome()
-                            : i.getNomeProduto();
-                    return new ItemPedido(
-                            i.getId(),
-                            nomeItem,
-                            i.getQuantidade(),
-                            i.getPrecoUnitario()
-                    );
-                }).collect(Collectors.toList())
-        )).collect(Collectors.toList());
+                itensMapeados
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<PedidoResponseDTO> listarPedidosRecentes(LocalDateTime data) {
+        List<Pedido> pedidos = pedidoRepository.findRecentesComItens(data);
+
+        return pedidos.stream()
+                .map(this::toResponseDTO)
+                .collect(Collectors.toList());
+    }
+
+    private ItemPedidoResponseDTO mapearItemPedidoDTO(ItemPedido i) {
+        var pf = i.getProdutoFornecedor();
+        var prod = pf != null ? pf.getProduto() : null;
+
+        String nomeItem = prod != null ? prod.getNome() : i.getNomeProduto();
+
+        Long produtoFornecedorId = pf != null ? pf.getId() : null;
+        Long produtoId = i.getProdutoId() != null
+                ? i.getProdutoId()
+                : (prod != null ? prod.getId() : null);
+
+        String statusReserva = i.getStatusReserva() != null
+                ? i.getStatusReserva().name()
+                : null;
+
+        String imagemUrl = primeiroNaoEmBranco(
+                i.getImagemUrl(),
+                pf != null ? pf.getImagemUrl() : null,
+                prod != null ? prod.getImagemUrl() : null
+        );
+
+        return new ItemPedidoResponseDTO(
+                i.getId(),
+                i.getQuantidade(),
+                i.getPrecoUnitario(),
+                nomeItem,
+                produtoFornecedorId,
+                produtoId,
+                statusReserva,
+                i.getSubtotal(),
+                imagemUrl
+        );
+    }
+
+    private String primeiroNaoEmBranco(String... valores) {
+        if (valores == null) return null;
+        for (String v : valores) {
+            if (v != null && !v.isBlank()) {
+                return v.trim();
+            }
+        }
+        return null;
     }
 
     @Transactional(readOnly = true)
@@ -298,7 +294,6 @@ public class PedidoService {
         Pedido pedido = pedidoRepository.findById(pedidoId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado"));
 
-        // Se a entidade Pedido guarda o ID direto (Long motoboyId):
         pedido.setMotoboyId(motoboyId);
 
         pedidoRepository.save(pedido);
@@ -309,39 +304,33 @@ public class PedidoService {
      */
     private List<ItemPedido> pedidoRequestToPedido(PedidoRequest pedidoRequest) {
         if (pedidoRequest.getItens() == null) {
-            return new ArrayList<>(); // ou retorna null, dependendo da sua regra de negócio
+            return new ArrayList<>();
         }
 
         return pedidoRequest.getItens().stream()
                 .map(dto -> {
                     ItemPedido item = new ItemPedido();
-
                     item.setPrecoUnitario(dto.getPreco());
                     item.setQuantidade(dto.getQuantidade());
                     item.setSubtotal(dto.getSubTotal());
                     return item;
                 })
-                .collect(Collectors.toList()); // Ou .toList() se estiver usando Java 16+
+                .collect(Collectors.toList());
     }
-
 
     private Pedido montarPedidoComFreteClienteEndereco(PedidoRequest request) throws UnsupportedEncodingException {
         Pedido pedido = new Pedido();
         TipoVenda tipoVenda = TipoVenda.valueOf(request.getCanalVenda());
 
-        String temCep = request.getCliente().cep();
+        if (request.getTipoEntrega().equals(TipoEntrega.DELIVERY) && !request.isFreteGratis() && !tipoVenda.equals(TipoVenda.APP)) {
+            FreteResponseDTO responseDTO = freteService.calcularFreteParaCliente(request.getCliente(), TipoVenda.ONLINE);
+            pedido.setValorFrete(responseDTO.valorFrete());
+        } else if (tipoVenda.equals(TipoVenda.APP)) {
+            pedido.setValorFrete(request.getAcrescimo());
+        } else {
+            pedido.setValorFrete(BigDecimal.ZERO);
+        }
 
-            if (request.getTipoEntrega().equals(TipoEntrega.DELIVERY) && !request.isFreteGratis() && !tipoVenda.equals(TipoVenda.APP)){
-                FreteResponseDTO responseDTO = freteService.calcularFreteParaCliente(request.getCliente(), TipoVenda.ONLINE);
-                pedido.setValorFrete(responseDTO.valorFrete());
-            } else if (tipoVenda.equals(TipoVenda.APP)) {
-                pedido.setValorFrete(request.getAcrescimo());
-            }
-            else {
-                pedido.setValorFrete(BigDecimal.ZERO);
-            }
-
-        // Validação segura para evitar NullPointerException se o cliente ou o cep forem nulos
         String cep = (request.getCliente() != null) ? request.getCliente().cep() : null;
         String obs = request.getObservacao();
         String quoteId = request.getQuoteId();
@@ -354,24 +343,24 @@ public class PedidoService {
             pedido.setComplemento(request.getCliente().complemento());
         }
 
-            pedido.setClienteId(request.getCliente().id());
-            pedido.setClienteNome(request.getCliente().nome());
-            pedido.setWhatsapp(request.getCliente().whatsapp());
-            pedido.setSubtotal(request.getSubtotal());
-            pedido.setDesconto(request.getDesconto());
-            pedido.setTotalFinal(request.getTotalFinal());
-            pedido.setCanalVenda(TipoVenda.valueOf(request.getCanalVenda()));
-            pedido.setTipoEntrega(request.getTipoEntrega());
-            pedido.setCodigoCupom(request.getCodigoCupom());
-            pedido.setObservacao((obs != null && !obs.isBlank()) ? obs.trim() : "S/ Observação");
-            pedido.setQuoteId((quoteId != null && !quoteId.isBlank()) ? quoteId.trim() : "S/ Ifood Parceiro");
-            pedido.setDistanciaKm(request.getDistanciaKm() != null ? request.getDistanciaKm() : 0);
+        pedido.setClienteId(request.getCliente().id());
+        pedido.setClienteNome(request.getCliente().nome());
+        pedido.setWhatsapp(request.getCliente().whatsapp());
+        pedido.setSubtotal(request.getSubtotal());
+        pedido.setDesconto(request.getDesconto());
+        pedido.setTotalFinal(request.getTotalFinal());
+        pedido.setCanalVenda(TipoVenda.valueOf(request.getCanalVenda()));
+        pedido.setTipoEntrega(request.getTipoEntrega());
+        pedido.setCodigoCupom(request.getCodigoCupom());
+        pedido.setObservacao((obs != null && !obs.isBlank()) ? obs.trim() : "S/ Observação");
+        pedido.setQuoteId((quoteId != null && !quoteId.isBlank()) ? quoteId.trim() : "S/ Ifood Parceiro");
+        pedido.setDistanciaKm(request.getDistanciaKm() != null ? request.getDistanciaKm() : 0);
 
-            if (request.getFormaPagamento() != null && !request.getFormaPagamento().isBlank()) {
-                pedido.setFormaPagamento(FormaPagamento.valueOf(request.getFormaPagamento().trim().toUpperCase()));
-            }
+        if (request.getFormaPagamento() != null && !request.getFormaPagamento().isBlank()) {
+            pedido.setFormaPagamento(FormaPagamento.valueOf(request.getFormaPagamento().trim().toUpperCase()));
+        }
 
-            return pedido;
+        return pedido;
     }
 
     private void processarItensEFracionarLotes(Pedido pedidoCriado, List<ItemCarrinhoRequest> itensRequest) {
@@ -386,11 +375,8 @@ public class PedidoService {
                 itemRequest.setQuantidade(quantidadeConvertida);
             }
 
-
-            // Busca todos os lotes ativos para este produto
             List<ProdutoFornecedor> lotes = produtoFornecedorRepository.findAtivosPorProduto(itemRequest.getProdutoId());
 
-            // Valida se o estoque total somando os lotes atende ao pedido
             BigDecimal estoqueTotalDisponivel = lotes.stream()
                     .map(ProdutoFornecedor::getQuantidade)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -401,10 +387,9 @@ public class PedidoService {
 
             BigDecimal quantidadeRestanteDoPedido = itemRequest.getQuantidade();
 
-            // Percorre os lotes fracionando a quantidade se necessário
             for (ProdutoFornecedor lote : lotes) {
                 if (quantidadeRestanteDoPedido.compareTo(BigDecimal.ZERO) <= 0) {
-                    break; // Já completou a quantidade pedida
+                    break;
                 }
 
                 BigDecimal estoqueAtualNoLote = lote.getQuantidade();
@@ -418,10 +403,8 @@ public class PedidoService {
                     quantidadeRestanteDoPedido = quantidadeRestanteDoPedido.subtract(estoqueAtualNoLote);
                 }
 
-                // Efetua a baixa/reserva física no lote correspondente
                 estoqueService.reservarEstoquePedido(lote, quantidadeRetiradaDesteLote);
 
-                // Cria o item do pedido amarrado a este lote específico
                 ItemPedido itemPedido = new ItemPedido();
                 itemPedido.setPedido(pedidoCriado);
                 itemPedido.setProdutoId(itemRequest.getProdutoId());
@@ -431,11 +414,15 @@ public class PedidoService {
                 itemPedido.setSubtotal(lote.getPrecoVenda().multiply(quantidadeRetiradaDesteLote));
                 itemPedido.setProdutoFornecedor(lote);
                 itemPedido.setStatusReserva(StatusItemPedido.RESERVADO);
+                itemPedido.setImagemUrl(primeiroNaoEmBranco(
+                        lote.getImagemUrl(),
+                        lote.getProduto() != null ? lote.getProduto().getImagemUrl() : null
+                ));
 
                 itensParaSalvar.add(itemPedido);
             }
         }
-        // Salva todos os itens gerados (incluindo os fracionados por lote) de uma vez
+
         itemPedidoRepository.saveAll(itensParaSalvar);
     }
 
@@ -482,5 +469,4 @@ public class PedidoService {
 
         return sb.toString();
     }
-
 }

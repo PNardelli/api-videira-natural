@@ -1,8 +1,5 @@
 package com.api.dto;
 
-import com.api.entity.Endereco;
-import com.api.entity.ItemPedido;
-
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -31,5 +28,5 @@ public record PedidoResponseDTO(
         String quoteId,
         String trackingUrl,
         LocalDateTime dataHora,
-        List<ItemPedido> itens
+        List<ItemPedidoResponseDTO> itens
 ) {}
