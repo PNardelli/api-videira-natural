@@ -49,6 +49,8 @@ public class ItemPedido {
     @Enumerated(EnumType.STRING)
     private StatusItemPedido statusReserva;
 
+    private String imagemUrl;
+
 
     public ItemPedido(Long id, @NotNull String nome, BigDecimal quantidade, BigDecimal precoUnitario) {
     }
