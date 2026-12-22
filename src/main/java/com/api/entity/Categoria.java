@@ -25,4 +25,6 @@ public class Categoria {
     @JsonIgnore
     private List<Produto> produtos;
 
+    private String imagemUrl;
+
 }
