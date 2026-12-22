@@ -125,7 +125,7 @@ public class LojaVirtualController {
                     map.put("id", c.getId());
                     map.put("nome", c.getNome());
 
-                    map.put("img",
+                    map.put("img", c.getImagemUrl() != null ? c.getImagemUrl() :
                             "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?q=80&w=200&auto=format&fit=crop");
 
                     return map;
