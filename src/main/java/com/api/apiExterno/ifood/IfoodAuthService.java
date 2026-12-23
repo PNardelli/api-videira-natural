@@ -1,5 +1,7 @@
 package com.api.apiExterno.ifood;
 
+import com.api.uteis.Util;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -16,9 +18,10 @@ import java.util.Map;
 @Service
 public class IfoodAuthService {
 
-    private final RestTemplate restTemplate;
+    @Autowired
+    private Util util;
 
-    @Value("${ifood.api.base-url:https://merchant-api.ifood.com.br}")
+    @Value("${ifood.api.base-url}")
     private String baseUrl;
 
     @Value("${ifood.api.client-id:}")
@@ -29,10 +32,6 @@ public class IfoodAuthService {
 
     private String cachedToken;
     private Instant expiresAt = Instant.EPOCH;
-
-    public IfoodAuthService() {
-        this.restTemplate = new RestTemplate();
-    }
 
     public synchronized String obterAccessToken() {
         if (cachedToken != null && Instant.now().isBefore(expiresAt.minusSeconds(30))) {
@@ -50,7 +49,7 @@ public class IfoodAuthService {
         form.add("clientSecret", clientSecret);
 
         HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<>(form, headers);
-        ResponseEntity<Map> response = restTemplate.postForEntity(url, request, Map.class);
+        ResponseEntity<Map> response = util.restTemplate().postForEntity(url, request, Map.class);
 
         Map<?, ?> body = response.getBody();
         if (body == null || body.get("accessToken") == null) {

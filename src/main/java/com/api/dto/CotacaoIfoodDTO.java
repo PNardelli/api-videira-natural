@@ -1,4 +1,8 @@
 package com.api.dto;
 
-public class CotacaoIfoodDTO {
-}
+import java.math.BigDecimal;
+
+public record CotacaoIfoodDTO (
+    BigDecimal valor,
+    String quoteId
+){}

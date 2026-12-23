@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -78,16 +79,23 @@ public class CompraService {
 
         }
         compra.setItens(itens);
+        compra.recalcularValorTotal();
         return compraRepository.save(compra);
     }
 
     @Transactional
     public Compra editarCompraPorId(Long id, CompraDTO compraAlterada) {
-        // 1. Busca a compra existente no banco com seus itens atuais
         Compra compra = compraRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Compra não encontrada."));
 
-        // Mapeia os itens atuais que já estão no banco por ID para facilitar a localização
+        Fornecedor fornecedor = compra.getFornecedor();
+        if (compraAlterada.getFornecedorId() != null &&
+                (fornecedor == null || !fornecedor.getId().equals(compraAlterada.getFornecedorId()))) {
+            fornecedor = fornecedorRepository.findById(compraAlterada.getFornecedorId())
+                    .orElseThrow(() -> new RuntimeException("Fornecedor não encontrado."));
+            compra.setFornecedor(fornecedor);
+        }
+
         Map<Long, ItemCompra> itensAtuaisMap = compra.getItens().stream()
                 .filter(item -> item.getId() != null)
                 .collect(Collectors.toMap(ItemCompra::getId, item -> item));
@@ -95,19 +103,35 @@ public class CompraService {
         List<ItemCompra> novaListaItens = new ArrayList<>();
 
         if (compraAlterada.getItens() != null) {
-            for (var itemDto : compraAlterada.getItens()) {
+            for (ItemCompraDTO itemDto : compraAlterada.getItens()) {
                 ItemCompra item;
 
-                // Se o DTO trouxer um ID e ele já existir no banco, aproveitamos o registro (mantém o ID antigo!)
                 if (itemDto.getId() != null && itensAtuaisMap.containsKey(itemDto.getId())) {
                     item = itensAtuaisMap.get(itemDto.getId());
                 } else {
-                    // Se for um item novo adicionado na tela, criamos um novo objeto
+                    // ITEM NOVO adicionado na edição
                     item = new ItemCompra();
                     item.setCompra(compra);
+
+                    if (itemDto.getProdutoId() == null) {
+                        throw new RuntimeException("Informe o produtoId para o novo item da compra.");
+                    }
+
+                    List<ProdutoFornecedor> listaPf = estoqueRepository
+                            .recuperarProdutoFornecedorLista(itemDto.getProdutoId(), fornecedor.getId());
+
+                    ProdutoFornecedor pf;
+                    if (listaPf.isEmpty()) {
+                        pf = estoqueRepository.recuperarProdutoFornecedor(itemDto.getProdutoId());
+                        pf.setFornecedor(fornecedor);
+                    } else {
+                        pf = listaPf.get(0);
+                    }
+
+                    item.setProdutoFornecedor(pf);
+                    item.setProdutoId(pf.getProduto().getId());
                 }
 
-                // Atualiza os valores direto no item (existente ou novo)
                 item.setQuantidade(itemDto.getQuantidade());
                 item.setValorUnitario(itemDto.getValorUnitario());
                 item.setValorVenda(itemDto.getValorVenda());
@@ -116,11 +140,10 @@ public class CompraService {
             }
         }
 
-        // 2. Atualiza a lista da compra (o JPA vai atualizar os modificados, inserir os novos e remover os que sumiram da lista)
         compra.getItens().clear();
         compra.getItens().addAll(novaListaItens);
+        compra.recalcularValorTotal();
 
-        // 3. Salva e retorna
         return compraRepository.save(compra);
     }
 
@@ -136,18 +159,22 @@ public class CompraService {
 
         // Converte os itens da entidade para a lista de ItemCompraDTO
         List<ItemCompraDTO> itensDto = compra.getItens().stream().map(item ->
-                new ItemCompraDTO(
-                        item.getId(),// id
-                        item.getProdutoFornecedor().getProduto().getId() != null ? item.getProdutoFornecedor().getProduto().getId() : null,   // produtoId
-                        item.getProdutoFornecedor().getProduto() != null ? item.getProdutoFornecedor().getProduto().getNome() : "Produto", // nomeProduto
-                        item.getProdutoFornecedor().getProduto() != null ? item.getProdutoFornecedor().getProduto().getUnidadeMedida().toString() : "UN", // unidadeMedida
-                        item.getQuantidade(),                                           // quantidade
-                        item.getValorUnitario(),
-                        item.getValorUnitario(),
-                        item.getValorVenda()
-
+                        new ItemCompraDTO(
+                                item.getId(),
+                                item.getProdutoFornecedor().getProduto().getId() != null ? item.getProdutoFornecedor().getProduto().getId() : null,
+                                item.getProdutoFornecedor().getProduto() != null ? item.getProdutoFornecedor().getProduto().getNome() : "Produto",
+                                item.getProdutoFornecedor().getProduto() != null ? item.getProdutoFornecedor().getProduto().getUnidadeMedida().toString() : "UN",
+                                item.getQuantidade(),
+                                item.getValorUnitario(),
+                                item.getValorUnitario(),
+                                item.getValorVenda()
+                        )
                 )
-        ).collect(Collectors.toList());
+                .sorted(Comparator.comparing(
+                        dto -> dto.getNomeProduto() != null ? dto.getNomeProduto().toLowerCase() : "",
+                        String::compareTo
+                ))
+                .collect(Collectors.toList());
 
         // Retorna o DTO de detalhes completo preenchendo o cabeçalho e os itens
         return new CompraDetalheDTO(
@@ -163,6 +190,7 @@ public class CompraService {
     }
 
 
+
     @Transactional
     public void deletarItemCompra(Long id, Long idCompra) {
         compraRepository.excluirItemDaCompra(id, idCompra);
@@ -174,6 +202,7 @@ public class CompraService {
                 .orElseThrow(() -> new RuntimeException("Compra não encontrada"));
         compra.setPrevisaoEntrega(previsao);
         compra.setStatus("AGUARDANDO");
+        compra.recalcularValorTotal();
         return compraRepository.save(compra);
     }
 
@@ -197,6 +226,7 @@ public class CompraService {
             compra.setStatus("RECEBIDA");
             compra.setIdentificadorNota(numeroNotaFiscal);
             compra.setDataEntrega(LocalDate.now());
+            compra.recalcularValorTotal();
 
             compraRepository.save(compra);
 

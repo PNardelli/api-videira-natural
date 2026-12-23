@@ -15,12 +15,24 @@ import java.util.List;
 @Repository
 public interface CompraRepository extends JpaRepository<Compra, Long> {
 
-    @Query("SELECT new com.api.dto.CompraResumoDTO(c.id, c.dataHora, f.nome, COUNT(i), c.status, c.previsaoEntrega, c.dataEntrega, c.identificadorNota) " +
-            "FROM Compra c " +
-            "LEFT JOIN c.fornecedor f " +
-            "LEFT JOIN c.itens i " +
-            "GROUP BY c.id, c.dataHora, f.nome, c.status, c.previsaoEntrega, c.dataEntrega " +
-            "ORDER BY c.id DESC")
+    @Query("""
+    SELECT new com.api.dto.CompraResumoDTO(
+        c.id,
+        c.dataHora,
+        f.nome,
+        COUNT(i),
+        c.status,
+        c.previsaoEntrega,
+        c.dataEntrega,
+        c.identificadorNota,
+        COALESCE(c.valorTotal, 0)
+    )
+    FROM Compra c
+    LEFT JOIN c.fornecedor f
+    LEFT JOIN c.itens i
+    GROUP BY c.id, c.dataHora, f.nome, c.status, c.previsaoEntrega, c.dataEntrega, c.identificadorNota, c.valorTotal
+    ORDER BY c.id DESC
+""")
     List<CompraResumoDTO> listarResumoCompras();
 
     @Modifying
