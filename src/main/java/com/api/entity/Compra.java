@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -33,5 +35,39 @@ public class Compra {
 
     @OneToMany(mappedBy = "compra", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ItemCompra> itens;
+
+    @Column(precision = 12, scale = 2)
+    private BigDecimal valorTotal = BigDecimal.ZERO;
+
+    public void recalcularValorTotal() {
+        if (itens == null || itens.isEmpty()) {
+            this.valorTotal = BigDecimal.ZERO;
+            return;
+        }
+
+        BigDecimal total = itens.stream()
+                .map(item -> {
+                    BigDecimal qtd = item.getQuantidade() != null ? item.getQuantidade() : BigDecimal.ZERO;
+                    BigDecimal unit = item.getValorUnitario() != null
+                            ? BigDecimal.valueOf(item.getValorUnitario())
+                            : BigDecimal.ZERO;
+                    return qtd.multiply(unit);
+                })
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        this.valorTotal = total.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    @Transient
+    public double getValorTotalCalculado() {
+        if (itens == null || itens.isEmpty()) return 0.0;
+        return itens.stream()
+                .mapToDouble(i -> {
+                    double qtd = i.getQuantidade() != null ? i.getQuantidade().doubleValue() : 0.0;
+                    double vlr = i.getValorUnitario() != null ? i.getValorUnitario() : 0.0;
+                    return qtd * vlr;
+                })
+                .sum();
+    }
 
 }
