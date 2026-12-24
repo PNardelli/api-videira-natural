@@ -50,4 +50,6 @@ public class ArtigoBlog {
     private Boolean destaque = false;
     private Boolean publicado = true;
     private LocalDateTime criadoEm = LocalDateTime.now();
+
+    private LocalDateTime atualizadoEm;
 }

@@ -9,4 +9,8 @@ public interface ArtigoBlogRepository extends JpaRepository<ArtigoBlog, Long> {
     List<ArtigoBlog> findByPublicadoTrueOrderByCriadoEmDesc();
     Optional<ArtigoBlog> findBySlugAndPublicadoTrue(String slug);
     List<ArtigoBlog> findAllByOrderByCriadoEmDesc();
+
+    List<ArtigoBlog> findAllByPublicadoTrueOrderByAtualizadoEmDesc();
+
+
 }
