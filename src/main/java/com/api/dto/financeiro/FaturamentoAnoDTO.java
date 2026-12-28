@@ -23,6 +23,14 @@ public class FaturamentoAnoDTO {
         private BigDecimal ticketMedio;
         private String origem;
         private LocalDate dataReferencia;
+    }
 
+    @Getter
+    @Setter
+    public static class TotaisFormaPagamentoDTO {
+        private BigDecimal debito;
+        private BigDecimal credito;
+        private BigDecimal pix;
+        private BigDecimal dinheiro;
     }
 }
