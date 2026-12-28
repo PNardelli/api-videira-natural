@@ -44,6 +44,11 @@ public class FinanceiroService {
         List<FaturamentoAnoDTO.FaturamentoMesDTO> mesesDto = new ArrayList<>();
         BigDecimal totalAnoAtual = BigDecimal.ZERO;
 
+        BigDecimal totalDebito = BigDecimal.ZERO;
+        BigDecimal totalCredito = BigDecimal.ZERO;
+        BigDecimal totalPix = BigDecimal.ZERO;
+        BigDecimal totalDinheiro = BigDecimal.ZERO;
+
         for (int mes = 1; mes <= 12; mes++) {
             FaturamentoAnoDTO.FaturamentoMesDTO dto = new FaturamentoAnoDTO.FaturamentoMesDTO();
             dto.setMes(mes);
@@ -81,6 +86,23 @@ public class FinanceiroService {
                         : BigDecimal.ZERO);
                 dto.setOrigem("VENDAS");
                 dto.setDataReferencia(inicio);
+
+                if (painel != null && painel.getFormasPagamento() != null) {
+                    for (PainelVendasDTO.FormaPagamentoDTO fp : painel.getFormasPagamento()) {
+                        String forma = fp.getFormaPagamento() != null ? fp.getFormaPagamento().toUpperCase() : "";
+                        BigDecimal valorForma = nvl(fp.getValor());
+
+                        if (forma.contains("DEBIT")) {
+                            totalDebito = totalDebito.add(valorForma);
+                        } else if (forma.contains("CRED")) {
+                            totalCredito = totalCredito.add(valorForma);
+                        } else if (forma.contains("PIX")) {
+                            totalPix = totalPix.add(valorForma);
+                        } else if (forma.contains("DINH") || forma.contains("CASH")) {
+                            totalDinheiro = totalDinheiro.add(valorForma);
+                        }
+                    }
+                }
             }
 
             totalAnoAtual = totalAnoAtual.add(dto.getFaturamento());
@@ -94,6 +116,13 @@ public class FinanceiroService {
                     .multiply(BigDecimal.valueOf(100))
                     .divide(totalAnoAnterior, 1, RoundingMode.HALF_UP);
         }
+
+        FaturamentoAnoDTO.TotaisFormaPagamentoDTO totaisPagamento =
+                new FaturamentoAnoDTO.TotaisFormaPagamentoDTO();
+        totaisPagamento.setDebito(totalDebito);
+        totaisPagamento.setCredito(totalCredito);
+        totaisPagamento.setPix(totalPix);
+        totaisPagamento.setDinheiro(totalDinheiro);
 
         FaturamentoAnoDTO resposta = new FaturamentoAnoDTO();
         resposta.setAno(ano);
