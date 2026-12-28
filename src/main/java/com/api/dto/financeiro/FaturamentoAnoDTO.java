@@ -13,7 +13,6 @@ public class FaturamentoAnoDTO {
     private Integer ano;
     private BigDecimal variacaoAnoPercentual;
     private List<FaturamentoMesDTO> meses;
-    private TotaisFormaPagamentoDTO totaisPorFormaPagamento;
 
     @Getter
     @Setter
@@ -24,6 +23,7 @@ public class FaturamentoAnoDTO {
         private BigDecimal ticketMedio;
         private String origem;
         private LocalDate dataReferencia;
+        private TotaisFormaPagamentoDTO formasPagamento; // <-- por mês
     }
 
     @Getter
