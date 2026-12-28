@@ -44,10 +44,10 @@ public class FinanceiroService {
         List<FaturamentoAnoDTO.FaturamentoMesDTO> mesesDto = new ArrayList<>();
         BigDecimal totalAnoAtual = BigDecimal.ZERO;
 
-        BigDecimal totalDebito = BigDecimal.ZERO;
-        BigDecimal totalCredito = BigDecimal.ZERO;
-        BigDecimal totalPix = BigDecimal.ZERO;
-        BigDecimal totalDinheiro = BigDecimal.ZERO;
+        BigDecimal totalDebitoAno = BigDecimal.ZERO;
+        BigDecimal totalCreditoAno = BigDecimal.ZERO;
+        BigDecimal totalPixAno = BigDecimal.ZERO;
+        BigDecimal totalDinheiroAno = BigDecimal.ZERO;
 
         for (int mes = 1; mes <= 12; mes++) {
             FaturamentoAnoDTO.FaturamentoMesDTO dto = new FaturamentoAnoDTO.FaturamentoMesDTO();
@@ -66,6 +66,7 @@ public class FinanceiroService {
                 dto.setDataReferencia(manual.getDataReferencia() != null
                         ? manual.getDataReferencia()
                         : LocalDate.of(ano, mes, 1));
+                dto.setFormasPagamento(criarTotaisVazios());
             } else {
                 YearMonth ym = YearMonth.of(ano, mes);
                 LocalDate inicio = ym.atDay(1);
@@ -87,22 +88,13 @@ public class FinanceiroService {
                 dto.setOrigem("VENDAS");
                 dto.setDataReferencia(inicio);
 
-                if (painel != null && painel.getFormasPagamento() != null) {
-                    for (PainelVendasDTO.FormaPagamentoDTO fp : painel.getFormasPagamento()) {
-                        String forma = fp.getFormaPagamento() != null ? fp.getFormaPagamento().toUpperCase() : "";
-                        BigDecimal valorForma = nvl(fp.getValor());
+                FaturamentoAnoDTO.TotaisFormaPagamentoDTO formasMes = agregarFormasPagamento(painel);
+                dto.setFormasPagamento(formasMes);
 
-                        if (forma.contains("DEBIT")) {
-                            totalDebito = totalDebito.add(valorForma);
-                        } else if (forma.contains("CRED")) {
-                            totalCredito = totalCredito.add(valorForma);
-                        } else if (forma.contains("PIX")) {
-                            totalPix = totalPix.add(valorForma);
-                        } else if (forma.contains("DINH") || forma.contains("CASH")) {
-                            totalDinheiro = totalDinheiro.add(valorForma);
-                        }
-                    }
-                }
+                totalDebitoAno = totalDebitoAno.add(nvl(formasMes.getDebito()));
+                totalCreditoAno = totalCreditoAno.add(nvl(formasMes.getCredito()));
+                totalPixAno = totalPixAno.add(nvl(formasMes.getPix()));
+                totalDinheiroAno = totalDinheiroAno.add(nvl(formasMes.getDinheiro()));
             }
 
             totalAnoAtual = totalAnoAtual.add(dto.getFaturamento());
@@ -117,19 +109,58 @@ public class FinanceiroService {
                     .divide(totalAnoAnterior, 1, RoundingMode.HALF_UP);
         }
 
-        FaturamentoAnoDTO.TotaisFormaPagamentoDTO totaisPagamento =
-                new FaturamentoAnoDTO.TotaisFormaPagamentoDTO();
-        totaisPagamento.setDebito(totalDebito);
-        totaisPagamento.setCredito(totalCredito);
-        totaisPagamento.setPix(totalPix);
-        totaisPagamento.setDinheiro(totalDinheiro);
+        FaturamentoAnoDTO.TotaisFormaPagamentoDTO totaisAno = new FaturamentoAnoDTO.TotaisFormaPagamentoDTO();
+        totaisAno.setDebito(totalDebitoAno);
+        totaisAno.setCredito(totalCreditoAno);
+        totaisAno.setPix(totalPixAno);
+        totaisAno.setDinheiro(totalDinheiroAno);
 
         FaturamentoAnoDTO resposta = new FaturamentoAnoDTO();
         resposta.setAno(ano);
         resposta.setVariacaoAnoPercentual(variacaoAno);
         resposta.setMeses(mesesDto);
-        resposta.setTotaisPorFormaPagamento(totaisPagamento);
+        resposta.setTotaisPorFormaPagamento(totaisAno);
         return resposta;
+    }
+
+    private FaturamentoAnoDTO.TotaisFormaPagamentoDTO agregarFormasPagamento(PainelVendasDTO painel) {
+        BigDecimal debito = BigDecimal.ZERO;
+        BigDecimal credito = BigDecimal.ZERO;
+        BigDecimal pix = BigDecimal.ZERO;
+        BigDecimal dinheiro = BigDecimal.ZERO;
+
+        if (painel != null && painel.getFormasPagamento() != null) {
+            for (PainelVendasDTO.FormaPagamentoDTO fp : painel.getFormasPagamento()) {
+                String forma = fp.getFormaPagamento() != null ? fp.getFormaPagamento().toUpperCase(Locale.ROOT) : "";
+                BigDecimal valorForma = nvl(fp.getValor());
+
+                if (forma.contains("DEBIT")) {
+                    debito = debito.add(valorForma);
+                } else if (forma.contains("CRED")) {
+                    credito = credito.add(valorForma);
+                } else if (forma.contains("PIX")) {
+                    pix = pix.add(valorForma);
+                } else if (forma.contains("DINH") || forma.contains("CASH") || forma.contains("ESPEC")) {
+                    dinheiro = dinheiro.add(valorForma);
+                }
+            }
+        }
+
+        FaturamentoAnoDTO.TotaisFormaPagamentoDTO dto = new FaturamentoAnoDTO.TotaisFormaPagamentoDTO();
+        dto.setDebito(debito);
+        dto.setCredito(credito);
+        dto.setPix(pix);
+        dto.setDinheiro(dinheiro);
+        return dto;
+    }
+
+    private FaturamentoAnoDTO.TotaisFormaPagamentoDTO criarTotaisVazios() {
+        FaturamentoAnoDTO.TotaisFormaPagamentoDTO dto = new FaturamentoAnoDTO.TotaisFormaPagamentoDTO();
+        dto.setDebito(BigDecimal.ZERO);
+        dto.setCredito(BigDecimal.ZERO);
+        dto.setPix(BigDecimal.ZERO);
+        dto.setDinheiro(BigDecimal.ZERO);
+        return dto;
     }
 
     private BigDecimal calcularTotalAno(int ano) {
