@@ -13,6 +13,7 @@ public class FaturamentoAnoDTO {
     private Integer ano;
     private BigDecimal variacaoAnoPercentual;
     private List<FaturamentoMesDTO> meses;
+    private TotaisFormaPagamentoDTO totaisPorFormaPagamento;
 
     @Getter
     @Setter

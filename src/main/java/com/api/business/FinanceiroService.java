@@ -128,6 +128,7 @@ public class FinanceiroService {
         resposta.setAno(ano);
         resposta.setVariacaoAnoPercentual(variacaoAno);
         resposta.setMeses(mesesDto);
+        resposta.setTotaisPorFormaPagamento(totaisPagamento);
         return resposta;
     }
 
