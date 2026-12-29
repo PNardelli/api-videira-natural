@@ -38,6 +38,7 @@ public class ItemVenda {
     @JoinColumn(name = "produto_fornecedor_id")
     private ProdutoFornecedor produtoFornecedor;
 
+    @Column(name = "quantidade", precision = 10, scale = 3)
     private BigDecimal quantidade;
 
     private BigDecimal precoUnitario;

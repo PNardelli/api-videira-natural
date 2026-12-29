@@ -15,7 +15,12 @@ import java.util.Optional;
 public interface PedidoRepository extends JpaRepository<Pedido, Long> {
 
     @EntityGraph(attributePaths = {"itens"})
-    @Query("SELECT p FROM Pedido p WHERE p.dataHora >= :dataLimite ORDER BY p.dataHora DESC")
+    @Query("""
+    SELECT p FROM Pedido p
+    WHERE p.etapa NOT IN (com.api.eNum.StatusPedido.FINALIZADO, com.api.eNum.StatusPedido.CANCELADO)
+       OR p.dataHora >= :dataLimite
+    ORDER BY p.dataHora DESC
+""")
     List<Pedido> findRecentesComItens(@Param("dataLimite") LocalDateTime dataLimite);
 
     Optional<Pedido> findByIfoodOrderId(String ifoodOrderId);

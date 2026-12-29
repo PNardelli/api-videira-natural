@@ -158,58 +158,54 @@ public class EstoqueService {
     @CacheEvict(value = "vitrineCache", allEntries = true)
     public void processarNovaEntrada(MovimentacaoDTO dto) {
 
-        ProdutoFornecedor loteEncontrado = null;
-        List<ProdutoFornecedor> loteProdutoFornecedor = estoqueRepository.recuperarProdutoFornecedorLista(dto.getProdutoId(), dto.getFornecedorId());
+        List<ProdutoFornecedor> lotes = estoqueRepository.recuperarProdutoFornecedorLista(
+                dto.getProdutoId(),
+                dto.getFornecedorId()
+        );
 
-        if(!loteProdutoFornecedor.isEmpty()){
-        loteEncontrado = loteProdutoFornecedor.stream()
-                .filter(pf -> pf.getProdutoAtivo() != null && !pf.getProdutoAtivo())
-                .findFirst()
-                .orElse(null);
-        }
-        //Se for nulo ele cria um do zero, procurando um Produto Refencia e o Fornecedor
-        if (loteEncontrado == null) {
+        Produto produtoMaster = produtoService.buscar(dto.getProdutoId());
+        Fornecedor fornecedorMaster = fornecedorRepository.findById(dto.getFornecedorId()).orElseThrow();
 
-            loteProdutoFornecedor = List.of(new ProdutoFornecedor());
+        boolean produtoAtivo = Boolean.TRUE.equals(produtoMaster.isAtivo()); // ajuste o getter se o campo tiver outro nome
 
-            Produto produtoMaster = produtoService.buscar(dto.getProdutoId());
-            Fornecedor fornecedorMaster = fornecedorRepository.findById(dto.getFornecedorId()).orElseThrow();
-
-                loteProdutoFornecedor.get(0).setProduto(produtoMaster);
-                loteProdutoFornecedor.get(0).setFornecedor(fornecedorMaster);
-                loteProdutoFornecedor.get(0).setProdutoAtivo(false);
-        }
-        //Se não for nulo e já existir um ativo, ele evita de ir no banco e usa o mesmo produto e fornecedor criando um novo lote.
-        if (loteProdutoFornecedor.get(0).getProdutoAtivo()){
-            Produto produtoSalvo = loteProdutoFornecedor.get(0).getProduto();
-            Fornecedor fornecedorSalvo = loteProdutoFornecedor.get(0).getFornecedor();
-
-            loteProdutoFornecedor = List.of(new ProdutoFornecedor());
-
-            loteProdutoFornecedor.get(0).setProduto(produtoSalvo);
-            loteProdutoFornecedor.get(0).setFornecedor(fornecedorSalvo);
-
+        // 1. Procura um lote ativo (com produto ativo) e zerado para reaproveitar
+        ProdutoFornecedor loteAlvo = null;
+        if (lotes != null && !lotes.isEmpty() && produtoAtivo) {
+            loteAlvo = lotes.stream()
+                    .filter(pf -> Boolean.TRUE.equals(pf.getProdutoAtivo()))
+                    .filter(pf -> pf.getQuantidade() == null || pf.getQuantidade().compareTo(BigDecimal.ZERO) <= 0)
+                    .findFirst()
+                    .orElse(null);
         }
 
-        // Dados da carga atual
-        if (dto.getEstoqueMinimo().equals(BigDecimal.ZERO)){
-            loteProdutoFornecedor.get(0).setEstoqueMinimo(new BigDecimal(0.100));
-        }else {
-            loteProdutoFornecedor.get(0).setEstoqueMinimo(dto.getEstoqueMinimo() != null ? dto.getEstoqueMinimo() : BigDecimal.valueOf(0.100));
+        // 2. Se não houver lote ativo zerado, cria um novo lote (mesmo que já exista lote ativo com saldo)
+        if (loteAlvo == null) {
+            loteAlvo = new ProdutoFornecedor();
+            loteAlvo.setProduto(produtoMaster);
+            loteAlvo.setFornecedor(fornecedorMaster);
         }
-        loteProdutoFornecedor.get(0).setQuantidade(dto.getQuantidade());
-        loteProdutoFornecedor.get(0).setDataEntrada(LocalDateTime.now());
-        loteProdutoFornecedor.get(0).setDataValidade(dto.getDataValidade());
-        loteProdutoFornecedor.get(0).setDataValidadeDias(obterDiasRestantes(dto.getDataValidade()));
-        loteProdutoFornecedor.get(0).setPrecoCompra(dto.getPrecoCompra());
-        loteProdutoFornecedor.get(0).setPrecoVenda(dto.getPrecoVenda());
-        loteProdutoFornecedor.get(0).setUnidadeMedida(dto.getUnidadeMedida());
-        loteProdutoFornecedor.get(0).setProdutoAtivo(true);
+
+        // 3. Dados da carga atual
+        BigDecimal estoqueMinimo = (dto.getEstoqueMinimo() == null || dto.getEstoqueMinimo().compareTo(BigDecimal.ZERO) == 0)
+                ? BigDecimal.valueOf(0.100)
+                : dto.getEstoqueMinimo();
+
+        BigDecimal quantidadeEntrada = dto.getQuantidade() != null ? dto.getQuantidade() : BigDecimal.ZERO;
+
+        loteAlvo.setEstoqueMinimo(estoqueMinimo);
+        loteAlvo.setQuantidade(quantidadeEntrada);
+        loteAlvo.setDataEntrada(LocalDateTime.now());
+        loteAlvo.setDataValidade(dto.getDataValidade());
+        loteAlvo.setDataValidadeDias(obterDiasRestantes(dto.getDataValidade()));
+        loteAlvo.setPrecoCompra(dto.getPrecoCompra());
+        loteAlvo.setPrecoVenda(dto.getPrecoVenda());
+        loteAlvo.setUnidadeMedida(dto.getUnidadeMedida());
+        loteAlvo.setProdutoAtivo(true);
 
         // 4. Persistência e Histórico
-        ProdutoFornecedor pfSalvo = produtoFornecedorRepository.save(loteProdutoFornecedor.get(0));
+        ProdutoFornecedor pfSalvo = produtoFornecedorRepository.save(loteAlvo);
 
-        produtoService.atualizarPreco(loteProdutoFornecedor.get(0).getProduto().getId(), dto.getPrecoVenda());
+        produtoService.atualizarPreco(pfSalvo.getProduto().getId(), dto.getPrecoVenda());
 
         MovimentacaoDTO responseHistorico = util.montarRegistroHistorico(pfSalvo);
         responseHistorico.setTipo(ENTRADA);
