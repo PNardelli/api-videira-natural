@@ -23,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.UnsupportedEncodingException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -368,11 +369,12 @@ public class PedidoService {
 
         for (var itemRequest : itensRequest) {
             TipoVenda canalVenda = pedidoCriado.getCanalVenda();
-
+            BigDecimal quantidadeParaReserva = itemRequest.getQuantidade();
             boolean ehPesoEmGramas = Boolean.FALSE.equals(itemRequest.getIsUnidade());
+
             if ((canalVenda.equals(TipoVenda.APP) || canalVenda.equals(TipoVenda.IFOOD)) && ehPesoEmGramas) {
-                BigDecimal quantidadeConvertida = itemRequest.getQuantidade().divide(BigDecimal.valueOf(1000));
-                itemRequest.setQuantidade(quantidadeConvertida);
+                quantidadeParaReserva = quantidadeParaReserva
+                        .divide(BigDecimal.valueOf(1000), 4, RoundingMode.HALF_UP);
             }
 
             List<ProdutoFornecedor> lotes = produtoFornecedorRepository.findAtivosPorProduto(itemRequest.getProdutoId());
@@ -381,11 +383,11 @@ public class PedidoService {
                     .map(ProdutoFornecedor::getQuantidade)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-            if (estoqueTotalDisponivel.compareTo(itemRequest.getQuantidade()) < 0) {
+            if (estoqueTotalDisponivel.compareTo(quantidadeParaReserva) < 0) {
                 throw new RuntimeException("Estoque insuficiente para o produto: " + itemRequest.getNome());
             }
 
-            BigDecimal quantidadeRestanteDoPedido = itemRequest.getQuantidade();
+            BigDecimal quantidadeRestanteDoPedido = quantidadeParaReserva;
 
             for (ProdutoFornecedor lote : lotes) {
                 if (quantidadeRestanteDoPedido.compareTo(BigDecimal.ZERO) <= 0) {

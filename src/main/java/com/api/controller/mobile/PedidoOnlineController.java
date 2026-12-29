@@ -50,7 +50,6 @@ public class PedidoOnlineController {
                 resposta.put("urlPagamento", initPoint);
             }
             // Se for Pix, você pode retornar os dados do Pix Copia e Cola aqui se desejar
-
             return ResponseEntity.ok(resposta);
 
         } catch (Exception e) {

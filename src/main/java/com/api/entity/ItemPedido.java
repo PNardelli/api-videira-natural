@@ -33,7 +33,7 @@ public class ItemPedido {
     @Column(name = "produto_id")
     private Long produtoId;
 
-    @Column(nullable = false)
+    @Column(name = "quantidade", nullable = false, precision = 10, scale = 3)
     private BigDecimal quantidade;
 
     @Column(name = "nome_produto")

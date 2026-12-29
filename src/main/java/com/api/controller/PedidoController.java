@@ -38,10 +38,10 @@ public class PedidoController {
     private PushNotificationService notificationService;
 
     @GetMapping("/listar")
-    @Transactional(readOnly = true) // Use se for apenas consulta
+    @Transactional(readOnly = true)
     public List<PedidoResponseDTO> listarPedidosRecentes() {
-        LocalDateTime quuatroDiasAtras = LocalDateTime.now().minusDays(4);
-        return pedidoService.listarPedidosRecentes(quuatroDiasAtras);
+        LocalDateTime quatroDiasAtras = LocalDateTime.now().minusDays(4);
+        return pedidoService.listarPedidosRecentes(quatroDiasAtras);
     }
 
     @PostMapping("/criar")
