@@ -1,5 +1,6 @@
 package com.api.controller.mobile;
 
+import com.api.apiExterno.email.EmailService;
 import com.api.business.ClienteService;
 import com.api.dto.ClienteDTO;
 import com.api.dto.ValidarTokenDTO;
@@ -34,6 +35,9 @@ public class ClienteAppController {
     @Autowired
     private UsuarioRepository usuarioRepository;
 
+    @Autowired
+    private EmailService emailService;
+
     @PostMapping("/cadastrar")
     public ResponseEntity<?> registrarClienteApp(@RequestBody ClienteDTO dto) {
         try {
@@ -64,53 +68,14 @@ public class ClienteAppController {
         }
     }
 
-//    @PostMapping("/verificar-e-enviar")
-//    public ResponseEntity<?> verificarEEnviarToken(@RequestBody ClienteDTO dto) {
-//        try {
-//            String whatsappLimpo = dto.getWhatsapp().replaceAll("\\D", "");
-//            Cliente cliente = clienteRepository.buscarPorWhatsapp(whatsappLimpo).orElse(null);
-//
-//            // Se já existe e já tem conta ativa no app, bloqueia
-//            if (cliente != null && cliente.getPossuiContaApp()) {
-//                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Este WhatsApp já possui uma conta ativa no aplicativo.");
-//            }
-//
-//            // Define para qual e-mail enviar o token
-//            // Verifica com segurança se o cliente existe E se tem um e-mail preenchido
-//            String emailDestino = (cliente != null && cliente.getEmail() != null && !cliente.getEmail().isEmpty())
-//                    ? cliente.getEmail()
-//                    : dto.getEmail();
-//
-//            if (emailDestino == null || emailDestino.isEmpty()) {
-//                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("E-mail obrigatório para o envio do token.");
-//            }
-//
-//            // 1. Gera o token de 6 dígitos
-//            String token = String.format("%06d", new Random().nextInt(999999));
-//
-//            // 2. Salva no cache
-//            tokenCacheService.salvarToken(whatsappLimpo, token);
-//
-//            // 3. Dispara o e-mail
-//            emailService.enviarTokenEmail(emailDestino, token);
-//
-//            // Retorna se existe e, se existir, envia o nome para preencher na tela
-//            Map<String, Object> resposta = new HashMap<>();
-//            resposta.put("clienteExiste", (cliente != null));
-//            resposta.put("nome", (cliente != null) ? cliente.getNome() : null); // Ajuste para o método que pega o nome do seu cliente
-//
-//            return ResponseEntity.ok(resposta);
-//
-//        } catch (Exception e) {
-//            return ResponseEntity.badRequest().body(e.getMessage());
-//        }
-//    }
-
     @PostMapping("/verificar-e-enviar")
     public ResponseEntity<?> verificarEEnviarToken(@RequestBody ClienteDTO dto) {
         try {
-            if (dto.getWhatsapp() == null || dto.getWhatsapp().isEmpty()) {
+            if (dto.getWhatsapp() == null || dto.getWhatsapp().isBlank()) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("WhatsApp obrigatório.");
+            }
+            if (dto.getEmail() == null || dto.getEmail().isBlank()) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("E-mail obrigatório.");
             }
 
             String whatsappLimpo = dto.getWhatsapp().replaceAll("\\D", "");
@@ -118,32 +83,34 @@ public class ClienteAppController {
 
             // Se já existe e já tem conta ativa no app, bloqueia
             if (cliente != null && Boolean.TRUE.equals(cliente.getPossuiContaApp())) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Este WhatsApp já possui uma conta ativa no aplicativo.");
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body("Este WhatsApp já possui uma conta ativa no aplicativo.");
             }
 
             // 1. Gera o token de 6 dígitos
             String token = String.format("%06d", new Random().nextInt(999999));
 
-            // 2. Salva no cache
+            // 2. Salva no cache (funciona mesmo para cliente novo sem Usuario no banco)
             tokenCacheService.salvarToken(whatsappLimpo, token);
 
-            // 3. Prepara a resposta personalizada
+            // 3. Dispara o token via Zoho Mail API (HTTPS)
+            emailService.enviarTokenEmail(dto.getEmail().trim(), token);
+
+            // 4. Prepara a resposta personalizada (sem expor tokenGerado)
             Map<String, Object> resposta = new HashMap<>();
             boolean clienteExisteNoPdv = (cliente != null);
 
             resposta.put("clienteExiste", clienteExisteNoPdv);
-            resposta.put("tokenGerado", token);
 
             if (clienteExisteNoPdv) {
                 resposta.put("nome", cliente.getNome());
-                // Mensagem personalizada solicitada
                 resposta.put("mensagem", String.format(
                         "Olá %s, já identificamos que você é cliente da Videira Natural e isso é ótimo! " +
-                                "Agora confirme o token e crie uma senha para ganhar Videira Coins e ter acessos a preços e produtos exclusivos.",
+                                "Agora confirme o token que enviamos para o seu e-mail e crie uma senha para ganhar Videira Coins e ter acessos a preços e produtos exclusivos.",
                         cliente.getNome()
                 ));
             } else {
-                resposta.put("mensagem", "Cadastre-se para fazer os seus pedidos na Videira Natural.");
+                resposta.put("mensagem", "Enviamos um código de 6 dígitos para o seu e-mail. Confirme-o para concluir seu cadastro na Videira Natural.");
             }
 
             return ResponseEntity.ok(resposta);
@@ -159,25 +126,26 @@ public class ClienteAppController {
             if (dto.getWhatsapp() == null || dto.getWhatsapp().isEmpty()) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("WhatsApp obrigatório.");
             }
+            if (dto.getEmail() == null || dto.getEmail().isBlank()) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("E-mail obrigatório.");
+            }
 
             String whatsappLimpo = dto.getWhatsapp().replaceAll("\\D", "");
-
             Usuario response = clienteRepository.buscarPorWhatsappComCliente(whatsappLimpo).orElseThrow();
 
             // 1. Gera o token de 6 dígitos
             String token = String.format("%06d", new Random().nextInt(999999));
-
             response.setTokenAcesso(token);
+            usuarioRepository.save(response);
 
             // 2. Salva no cache
             tokenCacheService.salvarToken(whatsappLimpo, token);
+            emailService.enviarTokenEmailRecuperarSenha(dto.getEmail().trim(), token);
 
             // 3. Prepara a resposta personalizada
             Map<String, Object> resposta = new HashMap<>();
 
-            resposta.put("tokenGerado", token);
-            resposta.put("mensagem", "Valide o token e troque sua senha na proxima etapa.");
-
+            resposta.put("mensagem", "Enviamos um código de 6 dígitos para o seu e-mail.");
             return ResponseEntity.ok(resposta);
 
         } catch (Exception e) {
