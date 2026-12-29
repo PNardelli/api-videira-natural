@@ -102,7 +102,7 @@ public class EmailService {
             Map<String, Object> payload = Map.of(
                     "fromAddress", fromAddress,
                     "toAddress", paraEmail,
-                    "subject", "Videira Natural - Seu Código de Ativação",
+                    "subject", "Videira Natural - Seu Código de Ativação: " + token,
                     "content", htmlContent,
                     "mailFormat", "html"
             );
@@ -137,7 +137,7 @@ public class EmailService {
                     "    <div style='padding: 30px; color: #333333; text-align: center;'>" +
                     "      <h2 style='color: #0e5227; margin-top: 0;'>Recuperar Senha</h2>" +
                     "      <p style='font-size: 16px; line-height: 1.5; color: #555555;'>" +
-                    "        Olá! Vamos recupera sua senha para o acesso à <strong>Videira Natural</strong>. Estamos felizes em ter você novamente com a gente!" +
+                    "        Olá! Vamos recuperar sua senha para o acesso à <strong>Videira Natural</strong>. Estamos felizes em ter você novamente com a gente!" +
                     "      </p>" +
                     "      <p style='font-size: 16px; line-height: 1.5; color: #555555;'>" +
                     "        Para concluir a troca da sua senha e acessar o aplicativo, utilize o código de verificação (Videira Token) abaixo:" +
@@ -167,7 +167,7 @@ public class EmailService {
             Map<String, Object> payload = Map.of(
                     "fromAddress", fromAddress,
                     "toAddress", paraEmail,
-                    "subject", "Videira Natural - Token Troca de Senha",
+                    "subject", "Videira Natural - Seu Código de Recuperação: " + token,
                     "content", htmlContent,
                     "mailFormat", "html"
             );
