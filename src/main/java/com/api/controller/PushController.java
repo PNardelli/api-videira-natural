@@ -61,7 +61,16 @@ public class PushController {
             return ResponseEntity.badRequest().body(Map.of("erro", "Título e mensagem são obrigatórios."));
         }
 
-        int enviados = pushNotificationService.enviarParaTodos(titulo, mensagem, url);
+        int enviados = pushNotificationService
+                .enviarParaTodos(titulo, mensagem, url)
+                .handle((count, ex) -> {
+                    if (ex != null) {
+                        return 0;
+                    }
+                    return count != null ? count : 0;
+                })
+                .join();
+
         return ResponseEntity.ok(Map.of(
                 "mensagem", "Push enviado com sucesso!",
                 "totalEnviados", enviados

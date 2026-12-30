@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import java.nio.charset.StandardCharsets;
 import java.security.Security;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class PushNotificationService {
@@ -87,17 +88,19 @@ public class PushNotificationService {
     }
 
     @Async
-    public int enviarParaTodos(String titulo, String mensagem, String urlDestino) {
+    public CompletableFuture<Integer> enviarParaTodos(String titulo, String mensagem, String urlDestino) {
         if (pushService == null || titulo == null || titulo.isBlank() || mensagem == null || mensagem.isBlank()) {
-            return 0;
+            return CompletableFuture.completedFuture(0);
         }
 
         List<PushSubscriptionCliente> subs = subscriptionRepository.findAll();
         if (subs.isEmpty()) {
-            return 0;
+            return CompletableFuture.completedFuture(0);
         }
 
-        String urlSegura = (urlDestino == null || urlDestino.isBlank()) ? "www.videiranatural.com.br/app" : urlDestino.trim();
+        String urlSegura = (urlDestino == null || urlDestino.isBlank())
+                ? "www.videiranatural.com.br/app"
+                : urlDestino.trim();
         String payload = String.format(
                 "{\"title\":\"%s\",\"body\":\"%s\",\"url\":\"%s\"}",
                 escaparJson(titulo.trim()),
@@ -127,7 +130,7 @@ public class PushNotificationService {
             }
         }
 
-        return enviadosComSucesso;
+        return CompletableFuture.completedFuture(enviadosComSucesso);
     }
 
     public int notificarAguardandoPagamento(Pedido pedido) {
