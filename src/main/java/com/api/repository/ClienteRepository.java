@@ -53,4 +53,12 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
     """, nativeQuery = true)
     long contarCadastradosNoMes(@Param("anoMes") String anoMes);
 
+    @Query(value = """
+    SELECT COUNT(*)
+    FROM tb_cliente
+    WHERE data_criacao IS NOT NULL
+      AND LEFT(TRIM(data_criacao), 10) = :dataIso
+    """, nativeQuery = true)
+    long contarCadastradosNoDia(@Param("dataIso") String dataIso);
+
 }

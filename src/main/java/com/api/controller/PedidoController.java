@@ -100,7 +100,7 @@ public class PedidoController {
                 pedido.setPagoLoja(true);
             }
 
-            if (etapa.equals(StatusPedido.CANCELADO) && etapaAnterior.equals(StatusPedido.PAGO) || etapaAnterior.equals(StatusPedido.EM_PREPARACAO) || etapaAnterior.equals(StatusPedido.PRONTO_PARA_RETIRADA)){
+            if (etapa.equals(StatusPedido.CANCELADO) && (etapaAnterior.equals(StatusPedido.PAGO) || etapaAnterior.equals(StatusPedido.EM_PREPARACAO) || etapaAnterior.equals(StatusPedido.PRONTO_PARA_RETIRADA))){
                 pedido.setEtapa(StatusPedido.CANCELADO);
             }
 
