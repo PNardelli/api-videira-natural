@@ -219,27 +219,29 @@ public class MercadoPagoService {
                     }
 
                     if (preco.compareTo(BigDecimal.ZERO) < 0) {
-                        throw new IllegalArgumentException(
-                                "Preço de produto inválido.");
+                        throw new IllegalArgumentException("Preço de produto inválido.");
                     }
 
-                    // A API de preferências utiliza quantidade inteira.
-                    // Para quantidade fracionária, converte para uma unidade
-                    // com o preço total do item.
-                    boolean quantidadeInteira =
-                            quantidade.stripTrailingZeros().scale() <= 0;
+                    boolean isUnidade = Boolean.TRUE.equals(item.getIsUnidade());
 
                     int quantidadeMP;
                     BigDecimal precoMP;
 
-                    if (quantidadeInteira) {
-                        quantidadeMP = quantidade.intValueExact();
-                        precoMP = preco.setScale(
-                                2, java.math.RoundingMode.HALF_UP);
+                    if (isUnidade) {
+                        quantidadeMP = quantidade.stripTrailingZeros().scale() <= 0
+                                ? quantidade.intValueExact()
+                                : 1;
+
+                        precoMP = (quantidadeMP == 1 && quantidade.stripTrailingZeros().scale() > 0)
+                                ? preco.multiply(quantidade).setScale(2, java.math.RoundingMode.HALF_UP)
+                                : preco.setScale(2, java.math.RoundingMode.HALF_UP);
                     } else {
+                        // Granel em gramas (ex.: 125 -> 0.125 kg) cobrado como 1 item no Mercado Pago
+                        BigDecimal quantidadeKg = quantidade.divide(
+                                BigDecimal.valueOf(1000), 6, java.math.RoundingMode.HALF_UP);
                         quantidadeMP = 1;
-                        precoMP = preco.multiply(quantidade).setScale(
-                                2, java.math.RoundingMode.HALF_UP);
+                        precoMP = preco.multiply(quantidadeKg)
+                                .setScale(2, java.math.RoundingMode.HALF_UP);
                     }
 
                     Map<String, Object> produto = new HashMap<>();
@@ -319,7 +321,6 @@ public class MercadoPagoService {
 
             body.put("payment_methods", paymentMethods);
             // ---------------------------------------
-
 
             HttpEntity<Map<String, Object>> entity =
                     new HttpEntity<>(body, headers);
